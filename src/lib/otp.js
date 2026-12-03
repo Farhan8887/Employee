@@ -1,7 +1,8 @@
 import crypto from "node:crypto";
 import { hashPassword } from "./auth";
-import { getEmployeesCollection, toPlainEmployee } from "./db";
+import { toPlainEmployee } from "./db";
 import { sendOtpEmail } from "./mailer";
+import { prisma } from "./prisma";
 import {
   MIN_PASSWORD_LENGTH,
   getEmailValidationError,
@@ -30,23 +31,25 @@ function hashOtp(otp, salt) {
   return crypto.createHmac("sha256", salt).update(otp).digest("hex");
 }
 
-async function reserveDailyOtpSlot(db, now, dailyLimit) {
-  const counters = db.collection("counters");
+async function reserveDailyOtpSlot(now, dailyLimit) {
   const counterId = getDailyCounterId(now);
 
-  await counters.updateOne(
-    { _id: counterId },
-    { $setOnInsert: { count: 0, date: now.toISOString().slice(0, 10) } },
-    { upsert: true }
-  );
+  await prisma.counter.upsert({
+    where: { id: counterId },
+    create: {
+      id: counterId,
+      count: 0,
+      date: now.toISOString().slice(0, 10),
+    },
+    update: {},
+  });
 
-  const updated = await counters.findOneAndUpdate(
-    { _id: counterId, count: { $lt: dailyLimit } },
-    { $inc: { count: 1 } },
-    { returnDocument: "after" }
-  );
+  const incremented = await prisma.counter.updateMany({
+    where: { id: counterId, count: { lt: dailyLimit } },
+    data: { count: { increment: 1 } },
+  });
 
-  if (!updated) {
+  if (!incremented.count) {
     return {
       allowed: false,
       used: dailyLimit,
@@ -54,7 +57,8 @@ async function reserveDailyOtpSlot(db, now, dailyLimit) {
     };
   }
 
-  const used = Number(updated.count ?? 1);
+  const updated = await prisma.counter.findUnique({ where: { id: counterId } });
+  const used = Number(updated?.count ?? 1);
   return {
     allowed: true,
     counterId,
@@ -63,13 +67,12 @@ async function reserveDailyOtpSlot(db, now, dailyLimit) {
   };
 }
 
-async function releaseDailyOtpSlot(db, counterId) {
+async function releaseDailyOtpSlot(counterId) {
   if (!counterId) return;
-  const counters = db.collection("counters");
-  await counters.updateOne(
-    { _id: counterId, count: { $gt: 0 } },
-    { $inc: { count: -1 } }
-  );
+  await prisma.counter.updateMany({
+    where: { id: counterId, count: { gt: 0 } },
+    data: { count: { decrement: 1 } },
+  });
 }
 
 export async function sendEmailOtp(rawEmail) {
@@ -84,11 +87,10 @@ export async function sendEmailOtp(rawEmail) {
     };
   }
 
-  const { db, employees, verifications } = await getEmployeesCollection();
-  const existingEmployee = await employees.findOne(
-    { email },
-    { projection: { _id: 1 } }
-  );
+  const existingEmployee = await prisma.employee.findUnique({
+    where: { email },
+    select: { id: true },
+  });
   if (existingEmployee) {
     return {
       ok: false,
@@ -99,7 +101,9 @@ export async function sendEmailOtp(rawEmail) {
   }
 
   const now = new Date();
-  const existingVerification = await verifications.findOne({ email });
+  const existingVerification = await prisma.emailVerification.findUnique({
+    where: { email },
+  });
   if (
     existingVerification &&
     existingVerification.expiresAt > now &&
@@ -121,7 +125,7 @@ export async function sendEmailOtp(rawEmail) {
   }
 
   const dailyLimit = getDailyOtpLimit();
-  const quota = await reserveDailyOtpSlot(db, now, dailyLimit);
+  const quota = await reserveDailyOtpSlot(now, dailyLimit);
   if (!quota.allowed) {
     return {
       ok: false,
@@ -138,7 +142,7 @@ export async function sendEmailOtp(rawEmail) {
 
   const sendResult = await sendOtpEmail({ toEmail: email, otp });
   if (!sendResult.ok) {
-    await releaseDailyOtpSlot(db, quota.counterId);
+    await releaseDailyOtpSlot(quota.counterId);
     return {
       ok: false,
       status: sendResult.status,
@@ -146,116 +150,123 @@ export async function sendEmailOtp(rawEmail) {
     };
   }
 
-  await verifications.updateOne(
-    { email },
-    {
-      $set: {
-        email,
-        otpSalt,
-        otpHash,
-        attempts: 0,
-        verified: false,
-        verificationToken: null,
-        verifiedAt: null,
-        lastSentAt: now,
-        expiresAt: new Date(now.getTime() + OTP_TTL_MS),
-      },
+  const expiresAt = new Date(now.getTime() + OTP_TTL_MS);
+
+  await prisma.emailVerification.upsert({
+    where: { email },
+    create: {
+      email,
+      otpSalt,
+      otpHash,
+      verified: false,
+      verificationToken: null,
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
     },
-    { upsert: true }
-  );
+    update: {
+      otpSalt,
+      otpHash,
+      verified: false,
+      verificationToken: null,
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
+    },
+  });
 
   return {
     ok: true,
     status: 200,
     email,
     provider: sendResult.provider,
-    cooldownSeconds: Math.ceil(RESEND_COOLDOWN_MS / 1000),
-    expiresInMinutes: Math.ceil(OTP_TTL_MS / 60000),
+    cooldownSeconds: Math.round(RESEND_COOLDOWN_MS / 1000),
+    expiresInMinutes: Math.round(OTP_TTL_MS / 60000),
     dailyLimit,
+    dailyUsed: quota.used,
     dailyRemaining: quota.remaining,
-    message: `Verification code sent to ${email}.`,
+    message: `A 6-digit verification code was sent to ${email}.`,
   };
 }
 
 export async function verifyEmailOtp(rawEmail, rawOtp) {
   const email = normalizeEmail(rawEmail);
-  if (!isValidEmail(email)) {
+  const otp = typeof rawOtp === "string" ? rawOtp.trim() : "";
+
+  if (!email || !isValidEmail(email)) {
     return {
       ok: false,
       status: 400,
       message: "Enter a valid email address.",
+      errors: { email: "Enter a valid email address." },
     };
   }
 
-  const otp =
-    typeof rawOtp === "string" || typeof rawOtp === "number"
-      ? String(rawOtp).trim()
-      : "";
   if (!/^\d{6}$/.test(otp)) {
     return {
       ok: false,
       status: 400,
-      message: "Enter the 6-digit numeric OTP sent to your email.",
+      message: "Enter the 6-digit OTP code sent to your email.",
+      errors: { otp: "OTP must be a 6-digit number." },
     };
   }
 
-  const { verifications } = await getEmployeesCollection();
-  const doc = await verifications.findOne({ email });
-  const now = new Date();
-
-  if (!doc || !doc.expiresAt || new Date(doc.expiresAt) <= now) {
+  const verification = await prisma.emailVerification.findUnique({
+    where: { email },
+  });
+  if (!verification) {
     return {
       ok: false,
-      status: 400,
-      message: "OTP has expired or was not requested. Please request a new code.",
+      status: 404,
+      message: "No verification code found. Please click Send OTP first.",
     };
   }
 
-  if (Number(doc.attempts || 0) >= MAX_OTP_ATTEMPTS) {
+  const now = new Date();
+  if (new Date(verification.expiresAt) <= now) {
+    return {
+      ok: false,
+      status: 410,
+      message: "This OTP has expired. Please request a new code.",
+    };
+  }
+
+  if ((verification.attempts ?? 0) >= MAX_OTP_ATTEMPTS) {
     return {
       ok: false,
       status: 429,
-      message: "Too many incorrect OTP attempts. Please request a new code.",
+      message: "Too many incorrect attempts. Please request a new OTP.",
     };
   }
 
-  const expectedBuf = Buffer.from(doc.otpHash, "hex");
-  const actualBuf = Buffer.from(hashOtp(otp, doc.otpSalt), "hex");
-  const matches =
-    expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf);
-
-  if (!matches) {
-    const nextAttempts = Number(doc.attempts || 0) + 1;
-    await verifications.updateOne(
-      { _id: doc._id },
-      { $inc: { attempts: 1 } }
-    );
+  const candidateHash = hashOtp(otp, verification.otpSalt || "");
+  if (candidateHash !== verification.otpHash) {
+    const nextAttempts = (verification.attempts ?? 0) + 1;
+    await prisma.emailVerification.update({
+      where: { email },
+      data: { attempts: nextAttempts },
+    });
     const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
     return {
       ok: false,
       status: 400,
       message:
         remaining > 0
-          ? `Invalid OTP code. ${remaining} ${
-              remaining === 1 ? "attempt" : "attempts"
-            } remaining.`
-          : "Invalid OTP code. Maximum attempts reached; please request a new code.",
+          ? `Incorrect OTP. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+          : "Too many incorrect attempts. Please request a new OTP.",
     };
   }
 
-  const verificationToken = crypto.randomBytes(32).toString("hex");
-  await verifications.updateOne(
-    { _id: doc._id },
-    {
-      $set: {
-        verified: true,
-        verificationToken,
-        verifiedAt: now,
-        expiresAt: new Date(now.getTime() + VERIFIED_TOKEN_TTL_MS),
-      },
-    }
-  );
+  const verificationToken = crypto.randomBytes(24).toString("hex");
+  await prisma.emailVerification.update({
+    where: { email },
+    data: {
+      verified: true,
+      verificationToken,
+      verifiedAt: now,
+      expiresAt: new Date(now.getTime() + VERIFIED_TOKEN_TTL_MS),
+    },
+  });
 
   return {
     ok: true,
@@ -274,20 +285,22 @@ export async function findValidEmailVerification(email, rawToken) {
     return null;
   }
 
-  const { verifications } = await getEmployeesCollection();
-  return verifications.findOne({
-    email: normalizedEmail,
-    verified: true,
-    verificationToken: token,
-    expiresAt: { $gt: new Date() },
+  return prisma.emailVerification.findFirst({
+    where: {
+      email: normalizedEmail,
+      verified: true,
+      verificationToken: token,
+      expiresAt: { gt: new Date() },
+    },
   });
 }
 
 export async function consumeEmailVerification(email) {
   const normalizedEmail = normalizeEmail(email);
   if (!normalizedEmail) return;
-  const { verifications } = await getEmployeesCollection();
-  await verifications.deleteOne({ email: normalizedEmail });
+  await prisma.emailVerification.deleteMany({
+    where: { email: normalizedEmail },
+  });
 }
 
 export async function sendLoginOtp(rawEmail) {
@@ -302,8 +315,7 @@ export async function sendLoginOtp(rawEmail) {
     };
   }
 
-  const { db, employees, verifications } = await getEmployeesCollection();
-  const employee = await employees.findOne({ email });
+  const employee = await prisma.employee.findUnique({ where: { email } });
 
   if (!employee) {
     return {
@@ -314,13 +326,17 @@ export async function sendLoginOtp(rawEmail) {
   }
 
   const key = `login:${email}`;
-  const existing = await verifications.findOne({ email: key });
+  const existing = await prisma.emailVerification.findUnique({
+    where: { email: key },
+  });
   const now = new Date();
 
   if (existing && existing.expiresAt > now && existing.lastSentAt) {
     const elapsedMs = now.getTime() - new Date(existing.lastSentAt).getTime();
     if (elapsedMs < RESEND_COOLDOWN_MS) {
-      const retryAfterSeconds = Math.ceil((RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+      const retryAfterSeconds = Math.ceil(
+        (RESEND_COOLDOWN_MS - elapsedMs) / 1000
+      );
       return {
         ok: false,
         status: 429,
@@ -331,7 +347,7 @@ export async function sendLoginOtp(rawEmail) {
   }
 
   const dailyLimit = getDailyOtpLimit();
-  const quota = await reserveDailyOtpSlot(db, now, dailyLimit);
+  const quota = await reserveDailyOtpSlot(now, dailyLimit);
   if (!quota.allowed) {
     return {
       ok: false,
@@ -347,7 +363,7 @@ export async function sendLoginOtp(rawEmail) {
 
   const sendResult = await sendOtpEmail({ toEmail: email, otp });
   if (!sendResult.ok) {
-    await releaseDailyOtpSlot(db, quota.counterId);
+    await releaseDailyOtpSlot(quota.counterId);
     return {
       ok: false,
       status: sendResult.status || 502,
@@ -355,26 +371,28 @@ export async function sendLoginOtp(rawEmail) {
     };
   }
 
-  await verifications.updateOne(
-    { email: key },
-    {
-      $set: {
-        email: key,
-        otpSalt,
-        otpHash,
-        verified: false,
-        verificationToken: null,
-        attempts: 0,
-        lastSentAt: now,
-        expiresAt,
-        updatedAt: now,
-      },
-      $setOnInsert: {
-        createdAt: now,
-      },
+  await prisma.emailVerification.upsert({
+    where: { email: key },
+    create: {
+      email: key,
+      otpSalt,
+      otpHash,
+      verified: false,
+      verificationToken: null,
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
     },
-    { upsert: true }
-  );
+    update: {
+      otpSalt,
+      otpHash,
+      verified: false,
+      verificationToken: null,
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
+    },
+  });
 
   return {
     ok: true,
@@ -407,8 +425,9 @@ export async function verifyLoginOtp(rawEmail, rawOtp) {
   }
 
   const key = `login:${email}`;
-  const { employees, verifications } = await getEmployeesCollection();
-  const record = await verifications.findOne({ email: key });
+  const record = await prisma.emailVerification.findUnique({
+    where: { email: key },
+  });
 
   if (!record || !record.otpHash || !record.otpSalt) {
     return {
@@ -436,10 +455,10 @@ export async function verifyLoginOtp(rawEmail, rawOtp) {
 
   if (hashOtp(otp, record.otpSalt) !== record.otpHash) {
     const nextAttempts = (record.attempts ?? 0) + 1;
-    await verifications.updateOne(
-      { email: key },
-      { $set: { attempts: nextAttempts, updatedAt: new Date() } }
-    );
+    await prisma.emailVerification.update({
+      where: { email: key },
+      data: { attempts: nextAttempts },
+    });
     const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
     return {
       ok: false,
@@ -451,7 +470,7 @@ export async function verifyLoginOtp(rawEmail, rawOtp) {
     };
   }
 
-  const employee = await employees.findOne({ email });
+  const employee = await prisma.employee.findUnique({ where: { email } });
   if (!employee) {
     return {
       ok: false,
@@ -460,7 +479,7 @@ export async function verifyLoginOtp(rawEmail, rawOtp) {
     };
   }
 
-  await verifications.deleteOne({ email: key });
+  await prisma.emailVerification.deleteMany({ where: { email: key } });
 
   return {
     ok: true,
@@ -482,11 +501,9 @@ export async function sendPasswordResetOtp(rawEmail) {
     };
   }
 
-  const { db, employees, verifications } = await getEmployeesCollection();
-  const users = db.collection("users");
   const [employee, user] = await Promise.all([
-    employees.findOne({ email }),
-    users.findOne({ email }),
+    prisma.employee.findUnique({ where: { email }, select: { id: true } }),
+    prisma.user.findUnique({ where: { email }, select: { id: true } }),
   ]);
 
   if (!employee && !user) {
@@ -498,13 +515,17 @@ export async function sendPasswordResetOtp(rawEmail) {
   }
 
   const key = `reset:${email}`;
-  const existing = await verifications.findOne({ email: key });
+  const existing = await prisma.emailVerification.findUnique({
+    where: { email: key },
+  });
   const now = new Date();
 
   if (existing && existing.expiresAt > now && existing.lastSentAt) {
     const elapsedMs = now.getTime() - new Date(existing.lastSentAt).getTime();
     if (elapsedMs < RESEND_COOLDOWN_MS) {
-      const retryAfterSeconds = Math.ceil((RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+      const retryAfterSeconds = Math.ceil(
+        (RESEND_COOLDOWN_MS - elapsedMs) / 1000
+      );
       return {
         ok: false,
         status: 429,
@@ -515,7 +536,7 @@ export async function sendPasswordResetOtp(rawEmail) {
   }
 
   const dailyLimit = getDailyOtpLimit();
-  const quota = await reserveDailyOtpSlot(db, now, dailyLimit);
+  const quota = await reserveDailyOtpSlot(now, dailyLimit);
   if (!quota.allowed) {
     return {
       ok: false,
@@ -531,7 +552,7 @@ export async function sendPasswordResetOtp(rawEmail) {
 
   const sendResult = await sendOtpEmail({ toEmail: email, otp });
   if (!sendResult.ok) {
-    await releaseDailyOtpSlot(db, quota.counterId);
+    await releaseDailyOtpSlot(quota.counterId);
     return {
       ok: false,
       status: sendResult.status || 502,
@@ -539,26 +560,28 @@ export async function sendPasswordResetOtp(rawEmail) {
     };
   }
 
-  await verifications.updateOne(
-    { email: key },
-    {
-      $set: {
-        email: key,
-        otpSalt,
-        otpHash,
-        verified: false,
-        verificationToken: null,
-        attempts: 0,
-        lastSentAt: now,
-        expiresAt,
-        updatedAt: now,
-      },
-      $setOnInsert: {
-        createdAt: now,
-      },
+  await prisma.emailVerification.upsert({
+    where: { email: key },
+    create: {
+      email: key,
+      otpSalt,
+      otpHash,
+      verified: false,
+      verificationToken: null,
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
     },
-    { upsert: true }
-  );
+    update: {
+      otpSalt,
+      otpHash,
+      verified: false,
+      verificationToken: null,
+      attempts: 0,
+      lastSentAt: now,
+      expiresAt,
+    },
+  });
 
   return {
     ok: true,
@@ -615,9 +638,9 @@ export async function resetPasswordWithOtp(
   }
 
   const key = `reset:${email}`;
-  const { db, employees, verifications } = await getEmployeesCollection();
-  const users = db.collection("users");
-  const record = await verifications.findOne({ email: key });
+  const record = await prisma.emailVerification.findUnique({
+    where: { email: key },
+  });
 
   if (!record || !record.otpHash || !record.otpSalt) {
     return {
@@ -645,10 +668,10 @@ export async function resetPasswordWithOtp(
 
   if (hashOtp(otp, record.otpSalt) !== record.otpHash) {
     const nextAttempts = (record.attempts ?? 0) + 1;
-    await verifications.updateOne(
-      { email: key },
-      { $set: { attempts: nextAttempts, updatedAt: new Date() } }
-    );
+    await prisma.emailVerification.update({
+      where: { email: key },
+      data: { attempts: nextAttempts },
+    });
     const remaining = Math.max(0, MAX_OTP_ATTEMPTS - nextAttempts);
     return {
       ok: false,
@@ -662,27 +685,17 @@ export async function resetPasswordWithOtp(
 
   const nextPasswordHash = hashPassword(newPassword);
   const [empUpdate, userUpdate] = await Promise.all([
-    employees.updateOne(
-      { email },
-      {
-        $set: {
-          passwordHash: nextPasswordHash,
-          updatedAt: new Date(),
-        },
-      }
-    ),
-    users?.updateOne(
-      { email },
-      {
-        $set: {
-          passwordHash: nextPasswordHash,
-          updatedAt: new Date(),
-        },
-      }
-    ),
+    prisma.employee.updateMany({
+      where: { email },
+      data: { passwordHash: nextPasswordHash },
+    }),
+    prisma.user.updateMany({
+      where: { email },
+      data: { passwordHash: nextPasswordHash },
+    }),
   ]);
 
-  if (!empUpdate?.matchedCount && !userUpdate?.matchedCount) {
+  if (!empUpdate.count && !userUpdate.count) {
     return {
       ok: false,
       status: 404,
@@ -690,7 +703,7 @@ export async function resetPasswordWithOtp(
     };
   }
 
-  await verifications.deleteOne({ email: key });
+  await prisma.emailVerification.deleteMany({ where: { email: key } });
 
   return {
     ok: true,

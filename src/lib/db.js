@@ -103,7 +103,7 @@ export async function getEmployeesCollection() {
 export function toPlainEmployee(doc) {
   if (!doc) return null;
   return {
-    id: doc._id.toString(),
+    id: doc.id ? String(doc.id) : doc._id.toString(),
     employeeCode: doc.employeeCode || "",
     firstName: doc.firstName || "",
     lastName: doc.lastName || "",

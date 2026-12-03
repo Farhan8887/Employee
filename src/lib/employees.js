@@ -1,36 +1,34 @@
 import { hashPassword, verifyPassword } from "./auth";
-import { ObjectId } from "./mongo-driver";
-import { getEmployeesCollection, toPlainEmployee } from "./db";
+import { toPlainEmployee } from "./db";
 import {
   consumeEmailVerification,
   findValidEmailVerification,
 } from "./otp";
+import { prisma } from "./prisma";
 import { getEmailValidationError, validateEmployeeInput } from "./validation";
-
-function escapeRegex(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 function emptyToNull(value) {
   return value ? value : null;
 }
 
-async function generateNextEmployeeCode(db, employees) {
-  const counters = db.collection("counters");
+function isValidObjectId(id) {
+  return typeof id === "string" && /^[a-f\d]{24}$/i.test(id);
+}
 
+async function generateNextEmployeeCode() {
   for (;;) {
-    const counterDoc = await counters.findOneAndUpdate(
-      { _id: "employeeCode" },
-      { $inc: { seq: 1 } },
-      { upsert: true, returnDocument: "after" }
-    );
+    const counterDoc = await prisma.counter.upsert({
+      where: { id: "employeeCode" },
+      create: { id: "employeeCode", seq: 1 },
+      update: { seq: { increment: 1 } },
+    });
     const seq = Number(counterDoc?.seq ?? 1);
     const candidate = `EMP-${1000 + seq}`;
 
-    const existing = await employees.findOne(
-      { employeeCode: candidate },
-      { projection: { _id: 1 } }
-    );
+    const existing = await prisma.employee.findUnique({
+      where: { employeeCode: candidate },
+      select: { id: true },
+    });
     if (!existing) {
       return candidate;
     }
@@ -48,7 +46,6 @@ export async function createEmployee(rawInput) {
     };
   }
 
-  const { db, employees } = await getEmployeesCollection();
   const data = validation.data;
   const verificationToken =
     typeof rawInput?.verificationToken === "string"
@@ -76,66 +73,65 @@ export async function createEmployee(rawInput) {
 
   try {
     const employeeCode =
-      data.employeeCode || (await generateNextEmployeeCode(db, employees));
+      data.employeeCode || (await generateNextEmployeeCode());
 
-    const doc = {
-      employeeCode,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      email: data.email,
-      emailVerified: true,
-      emailVerifiedAt: verificationDoc.verifiedAt || now,
-      passwordHash: hashPassword(data.password),
-      phone: data.phone,
-      gender: data.gender,
-      age: Number(data.age),
-      dateOfBirth: emptyToNull(data.dateOfBirth),
-      department: data.department,
-      jobTitle: data.jobTitle,
-      employmentType: data.employmentType,
-      workMode: data.workMode,
-      status: "Active",
-      startDate: data.startDate,
-      address: emptyToNull(data.address),
-      city: emptyToNull(data.city),
-      country: emptyToNull(data.country),
-      emergencyContactName: emptyToNull(data.emergencyContactName),
-      emergencyContactPhone: emptyToNull(data.emergencyContactPhone),
-      createdAt: now,
-      updatedAt: now,
-    };
+    const created = await prisma.employee.create({
+      data: {
+        employeeCode,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        email: data.email,
+        emailVerified: true,
+        emailVerifiedAt: verificationDoc.verifiedAt || now,
+        passwordHash: hashPassword(data.password),
+        phone: data.phone,
+        gender: data.gender,
+        age: Number(data.age),
+        dateOfBirth: emptyToNull(data.dateOfBirth),
+        department: data.department,
+        jobTitle: data.jobTitle,
+        employmentType: data.employmentType,
+        workMode: data.workMode,
+        status: "Active",
+        startDate: data.startDate,
+        address: emptyToNull(data.address),
+        city: emptyToNull(data.city),
+        country: emptyToNull(data.country),
+        emergencyContactName: emptyToNull(data.emergencyContactName),
+        emergencyContactPhone: emptyToNull(data.emergencyContactPhone),
+      },
+    });
 
-    const result = await employees.insertOne(doc);
-    await db
-      .collection("users")
-      .updateOne(
-        { email: data.email },
-        { $set: { status: "Active", updatedAt: now } }
-      );
+    await prisma.user.updateMany({
+      where: { email: data.email },
+      data: { status: "Active" },
+    });
     await consumeEmailVerification(data.email);
 
     return {
       ok: true,
       status: 201,
-      employee: toPlainEmployee({ ...doc, _id: result.insertedId }),
+      employee: toPlainEmployee(created),
     };
   } catch (error) {
-    if (error?.code === 11000) {
-      const keyPattern = error.keyPattern || {};
-      const msg = String(error.message || "");
+    if (error?.code === "P2002" || error?.code === 11000) {
+      const target = Array.isArray(error?.meta?.target)
+        ? error.meta.target.join(",")
+        : String(error?.meta?.target || "");
+      const msg = error?.message || "";
 
-      if (keyPattern.email || msg.includes("email")) {
+      if (target.includes("email") || msg.includes("email")) {
         return {
           ok: false,
           status: 409,
-          message: "An employee with this email address is already registered.",
+          message: "An employee with this email address already exists.",
           errors: {
             email: "This email address is already registered.",
           },
         };
       }
 
-      if (keyPattern.employeeCode || msg.includes("employeeCode")) {
+      if (target.includes("employeeCode") || msg.includes("employeeCode")) {
         return {
           ok: false,
           status: 409,
@@ -156,53 +152,56 @@ export async function listEmployees({
   department = "",
   employmentType = "",
 } = {}) {
-  const { employees } = await getEmployeesCollection();
-  const filter = {};
+  const where = {};
 
   const trimmedQuery = typeof query === "string" ? query.trim() : "";
   if (trimmedQuery) {
-    const pattern = escapeRegex(trimmedQuery);
-    const regex = new RegExp(pattern, "i");
-    filter.$or = [
-      { firstName: regex },
-      { lastName: regex },
-      {
-        $expr: {
-          $regexMatch: {
-            input: { $concat: ["$firstName", " ", "$lastName"] },
-            regex: pattern,
-            options: "i",
-          },
-        },
-      },
-      { email: regex },
-      { employeeCode: regex },
-      { jobTitle: regex },
-      { gender: regex },
+    const queryParts = trimmedQuery.split(/\s+/).filter(Boolean);
+    where.OR = [
+      { firstName: { contains: trimmedQuery, mode: "insensitive" } },
+      { lastName: { contains: trimmedQuery, mode: "insensitive" } },
+      ...(queryParts.length > 1
+        ? [
+            {
+              AND: queryParts.map((part) => ({
+                OR: [
+                  { firstName: { contains: part, mode: "insensitive" } },
+                  { lastName: { contains: part, mode: "insensitive" } },
+                ],
+              })),
+            },
+          ]
+        : []),
+      { email: { contains: trimmedQuery, mode: "insensitive" } },
+      { employeeCode: { contains: trimmedQuery, mode: "insensitive" } },
+      { jobTitle: { contains: trimmedQuery, mode: "insensitive" } },
+      { gender: { contains: trimmedQuery, mode: "insensitive" } },
     ];
   }
 
   if (department && department !== "all") {
-    filter.department = department;
+    where.department = department;
   }
 
   if (employmentType && employmentType !== "all") {
-    filter.employmentType = employmentType;
+    where.employmentType = employmentType;
   }
 
-  const docs = await employees
-    .find(filter)
-    .sort({ createdAt: -1, _id: -1 })
-    .toArray();
+  const docs = await prisma.employee.findMany({
+    where,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
 
   return docs.map(toPlainEmployee);
 }
 
 export async function getEmployeeSummary() {
-  const { employees } = await getEmployeesCollection();
   const [totalCount, recentDocs] = await Promise.all([
-    employees.countDocuments(),
-    employees.find({}).sort({ createdAt: -1, _id: -1 }).limit(5).toArray(),
+    prisma.employee.count(),
+    prisma.employee.findMany({
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 5,
+    }),
   ]);
 
   return {
@@ -212,21 +211,26 @@ export async function getEmployeeSummary() {
 }
 
 export async function getEmployeeById(id) {
-  if (!id || !ObjectId.isValid(id)) {
+  if (!isValidObjectId(id)) {
     return null;
   }
-  const { employees } = await getEmployeesCollection();
-  const doc = await employees.findOne({ _id: new ObjectId(id) });
+  const doc = await prisma.employee.findUnique({ where: { id } });
   return toPlainEmployee(doc);
 }
 
 export async function deleteEmployeeById(id) {
-  if (!id || !ObjectId.isValid(id)) {
+  if (!isValidObjectId(id)) {
     return false;
   }
-  const { employees } = await getEmployeesCollection();
-  const result = await employees.deleteOne({ _id: new ObjectId(id) });
-  return result.deletedCount > 0;
+  try {
+    await prisma.employee.delete({ where: { id } });
+    return true;
+  } catch (error) {
+    if (error?.code === "P2025") {
+      return false;
+    }
+    throw error;
+  }
 }
 
 export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
@@ -253,10 +257,10 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  const { db, employees } = await getEmployeesCollection();
-  const users = db.collection("users");
-  const employeeDoc = await employees.findOne({ email });
-  const userDoc = employeeDoc ? null : await users.findOne({ email });
+  const employeeDoc = await prisma.employee.findUnique({ where: { email } });
+  const userDoc = employeeDoc
+    ? null
+    : await prisma.user.findUnique({ where: { email } });
   const account = employeeDoc || userDoc;
 
   if (!account) {
@@ -288,7 +292,7 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
   const plainAccount = employeeDoc
     ? toPlainEmployee(employeeDoc)
     : {
-        id: userDoc._id.toString(),
+        id: userDoc.id,
         firstName: userDoc.firstName || userDoc.fullName || "",
         lastName: userDoc.lastName || "",
         email: userDoc.email,

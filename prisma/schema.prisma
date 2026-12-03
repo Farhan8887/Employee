@@ -1,0 +1,80 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("MONGODB_URI")
+}
+
+model Employee {
+  id                    String    @id @default(auto()) @map("_id") @db.ObjectId
+  employeeCode          String    @unique
+  firstName             String
+  lastName              String
+  email                 String    @unique
+  emailVerified         Boolean   @default(true)
+  emailVerifiedAt       DateTime?
+  passwordHash          String?
+  phone                 String
+  gender                String
+  age                   Int
+  dateOfBirth           String?
+  department            String
+  jobTitle              String
+  employmentType        String
+  workMode              String
+  status                String    @default("Active")
+  startDate             String
+  address               String?
+  city                  String?
+  country               String?
+  emergencyContactName  String?
+  emergencyContactPhone String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([department])
+  @@index([createdAt, id])
+  @@map("employees")
+}
+
+model User {
+  id           String   @id @default(auto()) @map("_id") @db.ObjectId
+  fullName     String
+  firstName    String
+  lastName     String   @default("")
+  email        String   @unique
+  status       String   @default("Registered")
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("users")
+}
+
+model EmailVerification {
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  email             String    @unique
+  otpSalt           String?
+  otpHash           String?
+  verified          Boolean   @default(false)
+  verificationToken String?
+  verifiedAt        DateTime?
+  attempts          Int       @default(0)
+  lastSentAt        DateTime?
+  expiresAt         DateTime
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@map("email_verifications")
+}
+
+model Counter {
+  id    String  @id @map("_id")
+  seq   Int?
+  count Int?
+  date  String?
+
+  @@map("counters")
+}

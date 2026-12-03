@@ -1,5 +1,6 @@
 import { hashPassword } from "./auth";
-import { getMongoDb, toPlainEmployee } from "./db";
+import { toPlainEmployee } from "./db";
+import { prisma } from "./prisma";
 import { MIN_PASSWORD_LENGTH, getEmailValidationError } from "./validation";
 
 export async function createUserAccount(rawInput) {
@@ -49,14 +50,9 @@ export async function createUserAccount(rawInput) {
     };
   }
 
-  const db = await getMongoDb();
-  const employees = db.collection("employees");
-  const users = db.collection("users");
-  await users.createIndex({ email: 1 }, { unique: true });
-
   const [existingEmployee, existingUser] = await Promise.all([
-    employees.findOne({ email }, { projection: { _id: 1 } }),
-    users.findOne({ email }, { projection: { _id: 1 } }),
+    prisma.employee.findUnique({ where: { email }, select: { id: true } }),
+    prisma.user.findUnique({ where: { email }, select: { id: true } }),
   ]);
 
   if (existingEmployee || existingUser) {
@@ -70,36 +66,34 @@ export async function createUserAccount(rawInput) {
   const parts = fullName.split(/\s+/);
   const firstName = parts[0] || fullName;
   const lastName = parts.slice(1).join(" ");
-  const now = new Date();
-
-  const doc = {
-    fullName,
-    firstName,
-    lastName,
-    email,
-    status: "Registered",
-    passwordHash: hashPassword(password),
-    createdAt: now,
-    updatedAt: now,
-  };
 
   try {
-    const result = await users.insertOne(doc);
-    return {
-      ok: true,
-      status: 201,
-      message: "Account created successfully! Please sign in.",
-      user: {
-        id: result.insertedId.toString(),
+    const created = await prisma.user.create({
+      data: {
         fullName,
         firstName,
         lastName,
         email,
         status: "Registered",
+        passwordHash: hashPassword(password),
+      },
+    });
+
+    return {
+      ok: true,
+      status: 201,
+      message: "Account created successfully! Please sign in.",
+      user: {
+        id: created.id,
+        fullName: created.fullName,
+        firstName: created.firstName,
+        lastName: created.lastName,
+        email: created.email,
+        status: created.status,
       },
     };
   } catch (error) {
-    if (error?.code === 11000) {
+    if (error?.code === "P2002" || error?.code === 11000) {
       return {
         ok: false,
         status: 409,
@@ -116,13 +110,10 @@ export async function getAccountStatusByEmail(rawEmail) {
   if (!email) return null;
 
   try {
-    const db = await getMongoDb();
-    const employee = await db
-      .collection("employees")
-      .findOne(
-        { email },
-        { projection: { status: 1, employeeCode: 1, department: 1 } }
-      );
+    const employee = await prisma.employee.findUnique({
+      where: { email },
+      select: { status: true, employeeCode: true, department: true },
+    });
     if (employee) {
       return {
         status: employee.status || "Active",
@@ -131,9 +122,10 @@ export async function getAccountStatusByEmail(rawEmail) {
       };
     }
 
-    const user = await db
-      .collection("users")
-      .findOne({ email }, { projection: { status: 1 } });
+    const user = await prisma.user.findUnique({
+      where: { email },
+      select: { status: true },
+    });
     if (user) {
       return {
         status: user.status || "Registered",
@@ -153,8 +145,7 @@ export async function getEmployeeProfileByEmail(rawEmail) {
   if (!email) return null;
 
   try {
-    const db = await getMongoDb();
-    const doc = await db.collection("employees").findOne({ email });
+    const doc = await prisma.employee.findUnique({ where: { email } });
     return doc ? toPlainEmployee(doc) : null;
   } catch {
     return null;
