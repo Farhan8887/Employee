@@ -23,6 +23,14 @@ export default function LoginForm({ initialView = "login" }) {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
 
+  // Sign Up OTP verification state
+  const [signupOtp, setSignupOtp] = useState("");
+  const [signupOtpStatus, setSignupOtpStatus] = useState("idle"); // "idle" | "sending" | "sent" | "verifying" | "verified"
+  const [verifiedEmail, setVerifiedEmail] = useState("");
+  const [verificationToken, setVerificationToken] = useState("");
+  const [signupOtpCooldown, setSignupOtpCooldown] = useState(0);
+
+  // Forgot password OTP state
   const [resetOtp, setResetOtp] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
@@ -43,10 +51,34 @@ export default function LoginForm({ initialView = "login" }) {
     return () => clearTimeout(timer);
   }, [resendCooldown]);
 
+  useEffect(() => {
+    if (signupOtpCooldown <= 0) return;
+    const timer = setTimeout(() => {
+      setSignupOtpCooldown((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [signupOtpCooldown]);
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const isSignupEmailVerified =
+    signupOtpStatus === "verified" &&
+    Boolean(verificationToken) &&
+    Boolean(normalizedEmail) &&
+    verifiedEmail === normalizedEmail;
+
+  function resetSignupOtpState() {
+    setSignupOtp("");
+    setSignupOtpStatus("idle");
+    setVerifiedEmail("");
+    setVerificationToken("");
+    setSignupOtpCooldown(0);
+  }
+
   function handleEmailChange(e) {
     const next = e.target.value;
     setEmail(next);
     setEmailSuggestion(getEmailSuggestion(next));
+    resetSignupOtpState();
     setError("");
   }
 
@@ -69,6 +101,100 @@ export default function LoginForm({ initialView = "login" }) {
     setResetOtp("");
     setNewPassword("");
     setConfirmNewPassword("");
+  }
+
+  async function handleSendSignupOtp() {
+    setError("");
+    setStatusMessage("");
+
+    const emailError = getEmailValidationError(normalizedEmail);
+    if (emailError) {
+      setError(emailError);
+      showToast({ type: "error", title: "Invalid Email", message: emailError });
+      return;
+    }
+
+    setSignupOtpStatus("sending");
+    try {
+      const response = await fetch("/api/otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        setSignupOtpStatus("idle");
+        if (typeof data.retryAfterSeconds === "number") {
+          setSignupOtpCooldown(data.retryAfterSeconds);
+        }
+        const msg = data.message || data.error || "Unable to send OTP email.";
+        setError(msg);
+        showToast({ type: "error", message: msg });
+        return;
+      }
+
+      const okMsg =
+        data.message || `A 6-digit OTP has been sent to ${normalizedEmail}.`;
+      setSignupOtpStatus("sent");
+      setSignupOtp("");
+      setVerifiedEmail("");
+      setVerificationToken("");
+      setSignupOtpCooldown(Number(data.cooldownSeconds || 30));
+      setStatusMessage(okMsg);
+      showToast({ type: "info", title: "OTP Sent", message: okMsg });
+    } catch {
+      setSignupOtpStatus("idle");
+      const netMsg = "Network error while sending OTP. Please try again.";
+      setError(netMsg);
+      showToast({ type: "error", message: netMsg });
+    }
+  }
+
+  async function handleVerifySignupOtp() {
+    setError("");
+    setStatusMessage("");
+
+    const trimmedOtp = signupOtp.trim();
+    if (!/^\d{6}$/.test(trimmedOtp)) {
+      const msg = "Please enter the 6-digit OTP sent to your email.";
+      setError(msg);
+      showToast({ type: "error", message: msg });
+      return;
+    }
+
+    setSignupOtpStatus("verifying");
+    try {
+      const response = await fetch("/api/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: normalizedEmail, otp: trimmedOtp }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        setSignupOtpStatus("sent");
+        const msg = data.message || data.error || "Invalid or expired OTP.";
+        setError(msg);
+        showToast({ type: "error", message: msg });
+        return;
+      }
+
+      setSignupOtpStatus("verified");
+      setVerifiedEmail(normalizedEmail);
+      setVerificationToken(data.verificationToken || "");
+      setStatusMessage("Email verified! You can now create your account.");
+      showToast({
+        type: "success",
+        title: "Email Verified",
+        message: "Email verified successfully.",
+      });
+    } catch {
+      setSignupOtpStatus("sent");
+      const netMsg = "Network error while verifying OTP. Please try again.";
+      setError(netMsg);
+      showToast({ type: "error", message: netMsg });
+    }
   }
 
   async function handleLoginSubmit(e) {
@@ -113,9 +239,9 @@ export default function LoginForm({ initialView = "login" }) {
       showToast({
         type: "success",
         title: "Login Successful",
-        message: "Password verified! Redirecting to your welcome page...",
+        message: "Password verified! Opening your dashboard...",
       });
-      router.push("/welcome");
+      router.push("/dashboard");
       router.refresh();
     } catch {
       const netMsg = "Network error while signing in. Please try again.";
@@ -145,6 +271,13 @@ export default function LoginForm({ initialView = "login" }) {
       return;
     }
 
+    if (!isSignupEmailVerified) {
+      const msg = "Please verify your email address with the OTP before signing up.";
+      setError(msg);
+      showToast({ type: "error", title: "OTP Required", message: msg });
+      return;
+    }
+
     if (password.length < MIN_PASSWORD_LENGTH) {
       const msg = `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
       setError(msg);
@@ -169,6 +302,7 @@ export default function LoginForm({ initialView = "login" }) {
           email: email.trim(),
           password,
           confirmPassword,
+          verificationToken,
         }),
       });
       const data = await response.json();
@@ -181,16 +315,15 @@ export default function LoginForm({ initialView = "login" }) {
       }
 
       const okMsg =
-        data.message || "Account created successfully! Please sign in.";
+        data.message ||
+        "Account created! Opening Employee Registration form...";
       showToast({
         type: "success",
         title: "Account Created",
         message: okMsg,
       });
-      setPassword("");
-      setConfirmPassword("");
-      setStatusMessage(okMsg);
-      setView("login");
+      router.push("/register");
+      router.refresh();
     } catch {
       const netMsg = "Network error while creating account. Please try again.";
       setError(netMsg);
@@ -474,16 +607,42 @@ export default function LoginForm({ initialView = "login" }) {
             >
               Email Address <span className="text-rose-500">*</span>
             </label>
-            <input
-              id="signup-email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              placeholder="name@gmail.com"
-              value={email}
-              onChange={handleEmailChange}
-              className={INPUT_CLASS}
-            />
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                id="signup-email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                placeholder="name@gmail.com"
+                value={email}
+                onChange={handleEmailChange}
+                className={INPUT_CLASS}
+              />
+              {isSignupEmailVerified ? (
+                <span className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
+                  &#10003; Verified
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleSendSignupOtp}
+                  disabled={
+                    signupOtpStatus === "sending" ||
+                    signupOtpStatus === "verifying" ||
+                    signupOtpCooldown > 0
+                  }
+                  className="shrink-0 rounded-lg border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-indigo-900/70 dark:bg-indigo-950/60 dark:text-indigo-300"
+                >
+                  {signupOtpStatus === "sending"
+                    ? "Sending..."
+                    : signupOtpCooldown > 0
+                      ? `Resend (${signupOtpCooldown}s)`
+                      : signupOtpStatus === "sent"
+                        ? "Resend OTP"
+                        : "Send OTP"}
+                </button>
+              )}
+            </div>
             {emailSuggestion && (
               <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
                 Did you mean{" "}
@@ -492,6 +651,7 @@ export default function LoginForm({ initialView = "login" }) {
                   onClick={() => {
                     setEmail(emailSuggestion.suggested);
                     setEmailSuggestion(null);
+                    resetSignupOtpState();
                   }}
                   className="font-semibold underline hover:text-amber-800 dark:hover:text-amber-300"
                 >
@@ -499,6 +659,41 @@ export default function LoginForm({ initialView = "login" }) {
                 </button>
                 ?
               </p>
+            )}
+
+            {(signupOtpStatus === "sent" || signupOtpStatus === "verifying") && (
+              <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-950/60">
+                <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                  Enter the 6-digit OTP sent to{" "}
+                  <span className="font-mono">{normalizedEmail}</span>
+                </p>
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <input
+                    id="signup-otp"
+                    name="otp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="6-digit OTP"
+                    value={signupOtp}
+                    onChange={(e) => {
+                      setSignupOtp(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      setError("");
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono text-sm tracking-[0.2em] text-slate-900 placeholder:tracking-normal dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleVerifySignupOtp}
+                    disabled={signupOtpStatus === "verifying"}
+                    className="shrink-0 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-700"
+                  >
+                    {signupOtpStatus === "verifying"
+                      ? "Verifying..."
+                      : "Verify OTP"}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
 
@@ -549,7 +744,7 @@ export default function LoginForm({ initialView = "login" }) {
             disabled={isSubmitting}
             className="w-full rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-indigo-500 dark:hover:bg-indigo-400"
           >
-            {isSubmitting ? "Creating account..." : "Create Account"}
+            {isSubmitting ? "Creating account..." : "Create Account & Continue"}
           </button>
         </form>
       )}

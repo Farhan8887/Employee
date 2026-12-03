@@ -12,5 +12,10 @@ export default async function RegisterPage() {
     redirect("/");
   }
 
-  return <RegisterPageView />;
+  return (
+    <RegisterPageView
+      initialEmail={currentUser.email || ""}
+      initialFullName={currentUser.name || ""}
+    />
+  );
 }

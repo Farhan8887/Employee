@@ -9,16 +9,16 @@ import {
   INITIAL_EMPLOYEE_FORM,
   MAX_EMPLOYEE_AGE,
   MIN_EMPLOYEE_AGE,
-  MIN_PASSWORD_LENGTH,
   WORK_MODES,
   calculateAgeFromDob,
+  formatDateToIso,
   getEmailSuggestion,
   getEmailValidationError,
   isValidEmail,
   validateEmployeeInput,
   validateSingleField,
 } from "@/lib/validation";
-import PasswordInput from "./PasswordInput";
+import DateOfBirthInput from "./DateOfBirthInput";
 import { useToast } from "./ToastProvider";
 
 const INPUT_BASE_CLASS =
@@ -78,11 +78,19 @@ function FormField({
   );
 }
 
-export default function EmployeeRegistrationForm({ defaultStartDate }) {
+export default function EmployeeRegistrationForm({
+  defaultStartDate,
+  initialEmail = "",
+  initialFullName = "",
+}) {
   const router = useRouter();
   const { showToast } = useToast();
   const feedbackRef = useRef(null);
   const redirectTimerRef = useRef(null);
+
+  const nameParts = initialFullName.trim().split(/\s+/).filter(Boolean);
+  const defaultFirstName = nameParts[0] || "";
+  const defaultLastName = nameParts.slice(1).join(" ");
 
   useEffect(() => {
     return () => {
@@ -94,6 +102,9 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
 
   const [formValues, setFormValues] = useState(() => ({
     ...INITIAL_EMPLOYEE_FORM,
+    firstName: defaultFirstName,
+    lastName: defaultLastName,
+    email: initialEmail,
     startDate: defaultStartDate || "",
   }));
   const [fieldErrors, setFieldErrors] = useState({});
@@ -101,40 +112,9 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createdEmployee, setCreatedEmployee] = useState(null);
 
-  const [otpInput, setOtpInput] = useState("");
-  const [otpStatus, setOtpStatus] = useState("idle");
-  const [verifiedEmail, setVerifiedEmail] = useState("");
-  const [verificationToken, setVerificationToken] = useState("");
-  const [otpMessage, setOtpMessage] = useState("");
-  const [otpError, setOtpError] = useState("");
-  const [cooldownSeconds, setCooldownSeconds] = useState(0);
-
-  useEffect(() => {
-    if (cooldownSeconds <= 0) return;
-    const timer = setTimeout(() => {
-      setCooldownSeconds((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => clearTimeout(timer);
-  }, [cooldownSeconds]);
-
   const normalizedEmail = formValues.email.trim().toLowerCase();
   const isEmailFormatValid = isValidEmail(normalizedEmail);
   const emailSuggestion = getEmailSuggestion(normalizedEmail);
-  const isEmailVerified =
-    otpStatus === "verified" &&
-    Boolean(verificationToken) &&
-    Boolean(normalizedEmail) &&
-    verifiedEmail === normalizedEmail;
-
-  function resetOtpState() {
-    setOtpInput("");
-    setOtpStatus("idle");
-    setVerifiedEmail("");
-    setVerificationToken("");
-    setOtpMessage("");
-    setOtpError("");
-    setCooldownSeconds(0);
-  }
 
   function handleFieldChange(event) {
     const { name, value } = event.target;
@@ -152,7 +132,6 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
     }));
 
     if (name === "email") {
-      resetOtpState();
       const suggestion = getEmailSuggestion(value);
       if (suggestion) {
         setFieldErrors((prev) => ({
@@ -199,113 +178,13 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
   function handleReset() {
     setFormValues({
       ...INITIAL_EMPLOYEE_FORM,
+      firstName: defaultFirstName,
+      lastName: defaultLastName,
+      email: initialEmail,
       startDate: defaultStartDate || "",
     });
     setFieldErrors({});
     setServerError("");
-    resetOtpState();
-  }
-
-  async function handleSendOtp() {
-    setOtpError("");
-    setOtpMessage("");
-
-    const emailError = getEmailValidationError(normalizedEmail);
-    if (emailError) {
-      setFieldErrors((prev) => ({
-        ...prev,
-        email: emailError,
-      }));
-      return;
-    }
-
-    setOtpStatus("sending");
-    try {
-      const response = await fetch("/api/otp/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail }),
-      });
-
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setOtpStatus("idle");
-        setOtpError(result.message || "Unable to send OTP email.");
-        if (result.retryAfterSeconds) {
-          setCooldownSeconds(Number(result.retryAfterSeconds));
-        }
-        if (result.errors?.email) {
-          setFieldErrors((prev) => ({ ...prev, email: result.errors.email }));
-        }
-        return;
-      }
-
-      setOtpStatus("sent");
-      setOtpInput("");
-      setVerifiedEmail("");
-      setVerificationToken("");
-      setCooldownSeconds(Number(result.cooldownSeconds || 30));
-      const quotaNote =
-        typeof result.dailyRemaining === "number" &&
-        typeof result.dailyLimit === "number"
-          ? ` (${result.dailyRemaining} of ${result.dailyLimit} daily OTPs remaining)`
-          : "";
-      setOtpMessage(
-        `${
-          result.message ||
-          `Verification code sent to ${normalizedEmail}. Check your inbox.`
-        }${quotaNote}`
-      );
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.email;
-        return next;
-      });
-    } catch {
-      setOtpStatus("idle");
-      setOtpError("Network error while sending OTP email. Please try again.");
-    }
-  }
-
-  async function handleVerifyOtp() {
-    setOtpError("");
-    setOtpMessage("");
-
-    const trimmedOtp = otpInput.trim();
-    if (!/^\d{6}$/.test(trimmedOtp)) {
-      setOtpError("Enter the 6-digit numeric OTP from your email.");
-      return;
-    }
-
-    setOtpStatus("verifying");
-    try {
-      const response = await fetch("/api/otp/verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: normalizedEmail, otp: trimmedOtp }),
-      });
-
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        setOtpStatus("sent");
-        setOtpError(result.message || "Invalid or expired OTP.");
-        return;
-      }
-
-      setOtpStatus("verified");
-      setVerifiedEmail(normalizedEmail);
-      setVerificationToken(result.verificationToken || "");
-      setOtpMessage("Email address verified.");
-      setOtpError("");
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.email;
-        return next;
-      });
-    } catch {
-      setOtpStatus("sent");
-      setOtpError("Network error while verifying OTP. Please try again.");
-    }
   }
 
   async function handleSubmit(event) {
@@ -314,11 +193,6 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
 
     const clientCheck = validateEmployeeInput(formValues);
     const mergedErrors = { ...clientCheck.errors };
-
-    if (!mergedErrors.email && !isEmailVerified) {
-      mergedErrors.email =
-        "Please verify your email address with the OTP before registering.";
-    }
 
     if (Object.keys(mergedErrors).length > 0) {
       setFieldErrors(mergedErrors);
@@ -337,13 +211,17 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
 
     setIsSubmitting(true);
     try {
+      const payload = {
+        ...formValues,
+        dateOfBirth:
+          formatDateToIso(formValues.dateOfBirth) || formValues.dateOfBirth,
+        startDate:
+          formatDateToIso(formValues.startDate) || formValues.startDate,
+      };
       const response = await fetch("/api/employees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...formValues,
-          verificationToken,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const result = await response.json();
@@ -373,9 +251,8 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
       showToast({
         type: "success",
         title: "Registered & Active",
-        message: `${savedEmployee.firstName} ${savedEmployee.lastName} is now Active. Opening your dashboard...`,
+        message: `${savedEmployee.firstName} ${savedEmployee.lastName} is now Active. Redirecting to Sign In...`,
       });
-      resetOtpState();
       feedbackRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "nearest",
@@ -384,9 +261,9 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
         clearTimeout(redirectTimerRef.current);
       }
       redirectTimerRef.current = setTimeout(() => {
-        router.push("/dashboard");
+        router.push("/");
         router.refresh();
-      }, 1500);
+      }, 1800);
     } catch {
       setCreatedEmployee(null);
       const netMsg =
@@ -429,7 +306,7 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                     <span className="font-mono text-xs">
                       {createdEmployee.email}
                     </span>
-                    . Opening your dashboard...
+                    . Redirecting to Sign In...
                   </p>
                 </div>
               </div>
@@ -515,52 +392,22 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                 className="sm:col-span-2"
               >
                 <div className="space-y-3">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <div className="relative flex-1">
-                      <input
-                        id="email"
-                        name="email"
-                        type="email"
-                        required
-                        autoComplete="email"
-                        placeholder="e.g. priya.sharma@company.com"
-                        value={formValues.email}
-                        onChange={handleFieldChange}
-                        onBlur={handleFieldBlur}
-                        aria-invalid={Boolean(fieldErrors.email)}
-                        aria-describedby={
-                          fieldErrors.email ? "email-error" : "email-status"
-                        }
-                        className={getInputClass(Boolean(fieldErrors.email))}
-                      />
-                    </div>
-
-                    {isEmailVerified ? (
-                      <span className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
-                        <span aria-hidden="true">&#10003;</span>
-                        Email Verified
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={handleSendOtp}
-                        disabled={
-                          otpStatus === "sending" ||
-                          otpStatus === "verifying" ||
-                          cooldownSeconds > 0
-                        }
-                        className="inline-flex shrink-0 items-center justify-center rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-indigo-900/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-950"
-                      >
-                        {otpStatus === "sending"
-                          ? "Sending OTP..."
-                          : cooldownSeconds > 0
-                            ? `Resend OTP (${cooldownSeconds}s)`
-                            : otpStatus === "sent"
-                              ? "Resend OTP"
-                              : "Send OTP"}
-                      </button>
-                    )}
-                  </div>
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="e.g. priya.sharma@company.com"
+                    value={formValues.email}
+                    onChange={handleFieldChange}
+                    onBlur={handleFieldBlur}
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={
+                      fieldErrors.email ? "email-error" : "email-status"
+                    }
+                    className={getInputClass(Boolean(fieldErrors.email))}
+                  />
 
                   {emailSuggestion ? (
                     <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -575,7 +422,6 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                             ...prev,
                             email: emailSuggestion,
                           }));
-                          resetOtpState();
                           setFieldErrors((prev) => {
                             const next = { ...prev };
                             delete next.email;
@@ -587,7 +433,7 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                         Use {emailSuggestion}
                       </button>
                     </div>
-                  ) : !fieldErrors.email && !isEmailVerified && normalizedEmail ? (
+                  ) : !fieldErrors.email && normalizedEmail ? (
                     <p
                       id="email-status"
                       className={`text-xs font-medium ${
@@ -597,64 +443,8 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                       }`}
                     >
                       {isEmailFormatValid
-                        ? "✓ Valid email format — click Send OTP to verify."
+                        ? "✓ Valid email format."
                         : "Enter a valid email format (e.g. name@gmail.com)."}
-                    </p>
-                  ) : null}
-
-                  {otpStatus === "sent" || otpStatus === "verifying" ? (
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950/60">
-                      <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
-                        Enter the 6-digit OTP sent to{" "}
-                        <span className="font-mono">{normalizedEmail}</span>
-                      </p>
-                      <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
-                        <input
-                          id="emailOtp"
-                          name="emailOtp"
-                          type="text"
-                          inputMode="numeric"
-                          autoComplete="one-time-code"
-                          maxLength={6}
-                          placeholder="6-digit OTP"
-                          value={otpInput}
-                          onChange={(e) => {
-                            setOtpInput(e.target.value.replace(/\D/g, "").slice(0, 6));
-                            if (otpError) setOtpError("");
-                          }}
-                          className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm tracking-[0.25em] text-slate-900 placeholder:tracking-normal placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 sm:max-w-[200px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleVerifyOtp}
-                          disabled={otpStatus === "verifying"}
-                          className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-indigo-600 dark:hover:bg-indigo-700"
-                        >
-                          {otpStatus === "verifying"
-                            ? "Verifying..."
-                            : "Verify OTP"}
-                        </button>
-                      </div>
-                      {otpMessage && !otpError ? (
-                        <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-                          {otpMessage}
-                        </p>
-                      ) : null}
-                      {otpError ? (
-                        <p
-                          role="alert"
-                          className="mt-2 text-xs font-medium text-rose-600 dark:text-rose-400"
-                        >
-                          {otpError}
-                        </p>
-                      ) : null}
-                    </div>
-                  ) : otpError ? (
-                    <p
-                      role="alert"
-                      className="text-xs font-medium text-rose-600 dark:text-rose-400"
-                    >
-                      {otpError}
                     </p>
                   ) : null}
                 </div>
@@ -686,15 +476,19 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
               <FormField
                 id="dateOfBirth"
                 label="Date of Birth"
-                hint="Entering date of birth auto-fills age if empty"
+                hint="Format: DD/MM/YYYY — or pick from calendar (auto-fills age)"
                 error={fieldErrors.dateOfBirth}
               >
-                <input
+                <DateOfBirthInput
                   id="dateOfBirth"
                   name="dateOfBirth"
-                  type="date"
                   value={formValues.dateOfBirth}
-                  onChange={handleFieldChange}
+                  onValueChange={(nextDob) =>
+                    handleFieldChange({
+                      target: { name: "dateOfBirth", value: nextDob },
+                    })
+                  }
+                  onBlur={handleFieldBlur}
                   aria-invalid={Boolean(fieldErrors.dateOfBirth)}
                   aria-describedby={
                     fieldErrors.dateOfBirth ? "dateOfBirth-error" : undefined
@@ -750,51 +544,6 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                   aria-invalid={Boolean(fieldErrors.age)}
                   aria-describedby={fieldErrors.age ? "age-error" : undefined}
                   className={getInputClass(Boolean(fieldErrors.age))}
-                />
-              </FormField>
-
-              <FormField
-                id="password"
-                label="Account Password"
-                required
-                hint={`At least ${MIN_PASSWORD_LENGTH} characters (used for login)`}
-                error={fieldErrors.password}
-              >
-                <PasswordInput
-                  id="password"
-                  name="password"
-                  autoComplete="new-password"
-                  placeholder="Create a password"
-                  value={formValues.password}
-                  onChange={handleFieldChange}
-                  aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={
-                    fieldErrors.password ? "password-error" : undefined
-                  }
-                  className={getInputClass(Boolean(fieldErrors.password))}
-                />
-              </FormField>
-
-              <FormField
-                id="confirmPassword"
-                label="Confirm Password"
-                required
-                error={fieldErrors.confirmPassword}
-              >
-                <PasswordInput
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  autoComplete="new-password"
-                  placeholder="Re-enter your password"
-                  value={formValues.confirmPassword}
-                  onChange={handleFieldChange}
-                  aria-invalid={Boolean(fieldErrors.confirmPassword)}
-                  aria-describedby={
-                    fieldErrors.confirmPassword
-                      ? "confirmPassword-error"
-                      : undefined
-                  }
-                  className={getInputClass(Boolean(fieldErrors.confirmPassword))}
                 />
               </FormField>
             </div>
@@ -886,14 +635,20 @@ export default function EmployeeRegistrationForm({ defaultStartDate }) {
                 id="startDate"
                 label="Start Date"
                 required
+                hint="Format: DD/MM/YYYY — or pick any date from calendar"
                 error={fieldErrors.startDate}
               >
-                <input
+                <DateOfBirthInput
                   id="startDate"
                   name="startDate"
-                  type="date"
+                  allowFuture
                   value={formValues.startDate}
-                  onChange={handleFieldChange}
+                  onValueChange={(nextStartDate) =>
+                    handleFieldChange({
+                      target: { name: "startDate", value: nextStartDate },
+                    })
+                  }
+                  onBlur={handleFieldBlur}
                   aria-invalid={Boolean(fieldErrors.startDate)}
                   aria-describedby={
                     fieldErrors.startDate ? "startDate-error" : undefined

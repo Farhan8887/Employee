@@ -184,20 +184,60 @@ export function isValidOtpCode(value) {
   return /^\d{6}$/.test(cleanString(value));
 }
 
-function isValidIsoDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    return false;
+function parseDateParts(value) {
+  const cleaned = cleanString(value);
+  let year;
+  let month;
+  let day;
+
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(cleaned)) {
+    const [dayStr, monthStr, yearStr] = cleaned.split("/");
+    day = Number(dayStr);
+    month = Number(monthStr);
+    year = Number(yearStr);
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
+    const [yearStr, monthStr, dayStr] = cleaned.split("-");
+    year = Number(yearStr);
+    month = Number(monthStr);
+    day = Number(dayStr);
+  } else {
+    return null;
   }
-  const [yearStr, monthStr, dayStr] = value.split("-");
-  const year = Number(yearStr);
-  const month = Number(monthStr);
-  const day = Number(dayStr);
+
   const date = new Date(Date.UTC(year, month - 1, day));
-  return (
-    date.getUTCFullYear() === year &&
-    date.getUTCMonth() === month - 1 &&
-    date.getUTCDate() === day
-  );
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  const dd = String(day).padStart(2, "0");
+  const mm = String(month).padStart(2, "0");
+  const yyyy = String(year).padStart(4, "0");
+
+  return {
+    year,
+    month,
+    day,
+    iso: `${yyyy}-${mm}-${dd}`,
+    ddmmyyyy: `${dd}/${mm}/${yyyy}`,
+  };
+}
+
+function isValidIsoDate(value) {
+  return Boolean(parseDateParts(value));
+}
+
+export function formatDateToDDMMYYYY(value) {
+  const parsed = parseDateParts(value);
+  return parsed ? parsed.ddmmyyyy : cleanString(value);
+}
+
+export function formatDateToIso(value) {
+  const parsed = parseDateParts(value);
+  return parsed ? parsed.iso : "";
 }
 
 export function isValidPhone(value) {
@@ -245,14 +285,34 @@ export function validateSingleField(name, value) {
     }
     return "";
   }
+  if (name === "dateOfBirth") {
+    if (!cleaned) return "";
+    const parsed = parseDateParts(cleaned);
+    if (!parsed) {
+      return "Enter date of birth in DD/MM/YYYY format.";
+    }
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (parsed.iso < "1900-01-01" || parsed.iso > todayIso) {
+      return "Date of birth cannot be in the future.";
+    }
+    return "";
+  }
+  if (name === "startDate") {
+    if (!cleaned) return "Start date is required.";
+    if (!parseDateParts(cleaned)) {
+      return "Enter start date in DD/MM/YYYY format.";
+    }
+    return "";
+  }
   return "";
 }
 
 export function calculateAgeFromDob(dob) {
-  if (!isValidIsoDate(dob)) {
+  const parsed = parseDateParts(dob);
+  if (!parsed) {
     return null;
   }
-  const [year, month, day] = dob.split("-").map(Number);
+  const { year, month, day } = parsed;
   const now = new Date();
   let age = now.getFullYear() - year;
   const monthDiff = now.getMonth() + 1 - month;
@@ -317,19 +377,21 @@ export function validateEmployeeInput(raw) {
       "Enter a valid 10–15 digit phone number (e.g. +91 98765 43210).";
   }
 
-  if (!data.password) {
-    errors.password = "Password is required.";
-  } else if (
-    data.password.length < MIN_PASSWORD_LENGTH ||
-    data.password.length > 100
-  ) {
-    errors.password = `Password must be ${MIN_PASSWORD_LENGTH}–100 characters.`;
-  }
+  if (data.password || data.confirmPassword) {
+    if (!data.password) {
+      errors.password = "Password is required.";
+    } else if (
+      data.password.length < MIN_PASSWORD_LENGTH ||
+      data.password.length > 100
+    ) {
+      errors.password = `Password must be ${MIN_PASSWORD_LENGTH}–100 characters.`;
+    }
 
-  if (!data.confirmPassword) {
-    errors.confirmPassword = "Please confirm your password.";
-  } else if (data.confirmPassword !== data.password) {
-    errors.confirmPassword = "Passwords do not match.";
+    if (!data.confirmPassword) {
+      errors.confirmPassword = "Please confirm your password.";
+    } else if (data.confirmPassword !== data.password) {
+      errors.confirmPassword = "Passwords do not match.";
+    }
   }
 
   if (!data.gender) {
@@ -350,12 +412,15 @@ export function validateEmployeeInput(raw) {
   }
 
   if (data.dateOfBirth) {
-    if (!isValidIsoDate(data.dateOfBirth)) {
-      errors.dateOfBirth = "Enter a valid date of birth.";
+    const parsedDob = parseDateParts(data.dateOfBirth);
+    if (!parsedDob) {
+      errors.dateOfBirth = "Enter a valid date of birth (DD/MM/YYYY).";
     } else {
       const todayIso = new Date().toISOString().slice(0, 10);
-      if (data.dateOfBirth < "1900-01-01" || data.dateOfBirth > todayIso) {
+      if (parsedDob.iso < "1900-01-01" || parsedDob.iso > todayIso) {
         errors.dateOfBirth = "Date of birth cannot be in the future.";
+      } else {
+        data.dateOfBirth = parsedDob.ddmmyyyy;
       }
     }
   }
@@ -397,8 +462,13 @@ export function validateEmployeeInput(raw) {
 
   if (!data.startDate) {
     errors.startDate = "Start date is required.";
-  } else if (!isValidIsoDate(data.startDate)) {
-    errors.startDate = "Enter a valid start date.";
+  } else {
+    const parsedStart = parseDateParts(data.startDate);
+    if (!parsedStart) {
+      errors.startDate = "Enter a valid start date (DD/MM/YYYY).";
+    } else {
+      data.startDate = parsedStart.ddmmyyyy;
+    }
   }
 
   if (data.address.length > 200) {

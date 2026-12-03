@@ -1,4 +1,9 @@
 import { NextResponse } from "next/server";
+import {
+  SESSION_COOKIE_NAME,
+  createSessionToken,
+  getSessionCookieOptions,
+} from "@/lib/auth";
 import { createUserAccount } from "@/lib/users";
 
 export async function POST(request) {
@@ -13,7 +18,8 @@ export async function POST(request) {
       );
     }
 
-    return NextResponse.json(
+    const token = createSessionToken(result.user);
+    const response = NextResponse.json(
       {
         ok: true,
         message: result.message,
@@ -21,6 +27,13 @@ export async function POST(request) {
       },
       { status: 201 }
     );
+    response.cookies.set(
+      SESSION_COOKIE_NAME,
+      token,
+      getSessionCookieOptions()
+    );
+
+    return response;
   } catch (error) {
     console.error("POST /api/auth/signup error:", error);
     const details =

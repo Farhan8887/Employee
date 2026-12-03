@@ -1,8 +1,9 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import CopyJwtButton from "@/components/CopyJwtButton";
+import { getSessionToken, getSessionUser } from "@/lib/auth";
 import { getEmployeeProfileByEmail } from "@/lib/users";
+import { formatDateToDDMMYYYY } from "@/lib/validation";
 
 export const metadata = {
   title: "Dashboard | Employee Registration",
@@ -26,6 +27,7 @@ export default async function DashboardPage() {
   await connection();
 
   const sessionUser = await getSessionUser();
+  const jwtToken = await getSessionToken();
   if (!sessionUser) {
     redirect("/");
   }
@@ -60,13 +62,6 @@ export default async function DashboardPage() {
               {employee.email}
             </p>
           </div>
-
-          <Link
-            href="/register"
-            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            + Register Another Employee
-          </Link>
         </div>
 
         {/* Summary KPIs */}
@@ -104,6 +99,26 @@ export default async function DashboardPage() {
             </p>
           </div>
         </div>
+
+        {jwtToken ? (
+          <div className="mt-8 rounded-2xl border border-slate-200 bg-slate-50 p-5 dark:border-slate-800 dark:bg-slate-950">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+                  JWT Token
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  HS256 signed session token for your active session.
+                </p>
+              </div>
+              <CopyJwtButton token={jwtToken} />
+            </div>
+
+            <pre className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white p-3.5 font-mono text-xs break-all whitespace-pre-wrap text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-emerald-300">
+              {jwtToken}
+            </pre>
+          </div>
+        ) : null}
       </section>
 
       {/* Profile Sections */}
@@ -124,7 +139,10 @@ export default async function DashboardPage() {
               label="Age"
               value={employee.age ? `${employee.age} years` : "—"}
             />
-            <DetailRow label="Date of Birth" value={employee.dateOfBirth} />
+            <DetailRow
+              label="Date of Birth"
+              value={formatDateToDDMMYYYY(employee.dateOfBirth)}
+            />
           </div>
         </section>
 
@@ -138,7 +156,10 @@ export default async function DashboardPage() {
             <DetailRow label="Job Title" value={employee.jobTitle} />
             <DetailRow label="Employment Type" value={employee.employmentType} />
             <DetailRow label="Work Mode" value={employee.workMode} />
-            <DetailRow label="Start Date" value={employee.startDate} />
+            <DetailRow
+              label="Start Date"
+              value={formatDateToDDMMYYYY(employee.startDate)}
+            />
           </div>
         </section>
 

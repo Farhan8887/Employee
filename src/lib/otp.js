@@ -87,15 +87,15 @@ export async function sendEmailOtp(rawEmail) {
     };
   }
 
-  const existingEmployee = await prisma.employee.findUnique({
-    where: { email },
-    select: { id: true },
-  });
-  if (existingEmployee) {
+  const [existingEmployee, existingUser] = await Promise.all([
+    prisma.employee.findUnique({ where: { email }, select: { id: true } }),
+    prisma.user.findUnique({ where: { email }, select: { id: true } }),
+  ]);
+  if (existingEmployee || existingUser) {
     return {
       ok: false,
       status: 409,
-      message: "An employee with this email address is already registered.",
+      message: "An account with this email address is already registered.",
       errors: { email: "This email address is already registered." },
     };
   }

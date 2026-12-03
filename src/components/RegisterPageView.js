@@ -1,7 +1,11 @@
 import EmployeeRegistrationForm from "@/components/EmployeeRegistrationForm";
+import { formatDateToDDMMYYYY } from "@/lib/validation";
 
-export default function RegisterPageView() {
-  const today = new Date().toLocaleDateString("en-CA");
+export default function RegisterPageView({
+  initialEmail = "",
+  initialFullName = "",
+}) {
+  const today = formatDateToDDMMYYYY(new Date().toLocaleDateString("en-CA"));
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
@@ -19,7 +23,11 @@ export default function RegisterPageView() {
         </p>
       </div>
 
-      <EmployeeRegistrationForm defaultStartDate={today} />
+      <EmployeeRegistrationForm
+        defaultStartDate={today}
+        initialEmail={initialEmail}
+        initialFullName={initialFullName}
+      />
     </div>
   );
 }

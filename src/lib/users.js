@@ -1,5 +1,9 @@
 import { hashPassword } from "./auth";
 import { toPlainEmployee } from "./db";
+import {
+  consumeEmailVerification,
+  findValidEmailVerification,
+} from "./otp";
 import { prisma } from "./prisma";
 import { MIN_PASSWORD_LENGTH, getEmailValidationError } from "./validation";
 
@@ -63,6 +67,23 @@ export async function createUserAccount(rawInput) {
     };
   }
 
+  const verificationToken =
+    typeof rawInput?.verificationToken === "string"
+      ? rawInput.verificationToken.trim()
+      : "";
+  const verificationDoc = await findValidEmailVerification(
+    email,
+    verificationToken
+  );
+
+  if (!verificationDoc) {
+    return {
+      ok: false,
+      status: 403,
+      message: "Please verify your email address with the OTP before signing up.",
+    };
+  }
+
   const parts = fullName.split(/\s+/);
   const firstName = parts[0] || fullName;
   const lastName = parts.slice(1).join(" ");
@@ -78,11 +99,12 @@ export async function createUserAccount(rawInput) {
         passwordHash: hashPassword(password),
       },
     });
+    await consumeEmailVerification(email);
 
     return {
       ok: true,
       status: 201,
-      message: "Account created successfully! Please sign in.",
+      message: "Account created successfully! Redirecting to employee registration...",
       user: {
         id: created.id,
         fullName: created.fullName,

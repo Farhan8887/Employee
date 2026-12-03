@@ -1,9 +1,5 @@
 import { hashPassword, verifyPassword } from "./auth";
 import { toPlainEmployee } from "./db";
-import {
-  consumeEmailVerification,
-  findValidEmailVerification,
-} from "./otp";
 import { prisma } from "./prisma";
 import { getEmailValidationError, validateEmployeeInput } from "./validation";
 
@@ -47,33 +43,20 @@ export async function createEmployee(rawInput) {
   }
 
   const data = validation.data;
-  const verificationToken =
-    typeof rawInput?.verificationToken === "string"
-      ? rawInput.verificationToken.trim()
-      : "";
-
-  const verificationDoc = await findValidEmailVerification(
-    data.email,
-    verificationToken
-  );
-
-  if (!verificationDoc) {
-    return {
-      ok: false,
-      status: 403,
-      message:
-        "Please verify your email address with the OTP before registering.",
-      errors: {
-        email: "Email must be verified with an OTP before registration.",
-      },
-    };
-  }
-
   const now = new Date();
 
   try {
     const employeeCode =
       data.employeeCode || (await generateNextEmployeeCode());
+    const existingUser = data.password
+      ? null
+      : await prisma.user.findUnique({
+          where: { email: data.email },
+          select: { passwordHash: true },
+        });
+    const passwordHash = data.password
+      ? hashPassword(data.password)
+      : existingUser?.passwordHash || null;
 
     const created = await prisma.employee.create({
       data: {
@@ -82,8 +65,8 @@ export async function createEmployee(rawInput) {
         lastName: data.lastName,
         email: data.email,
         emailVerified: true,
-        emailVerifiedAt: verificationDoc.verifiedAt || now,
-        passwordHash: hashPassword(data.password),
+        emailVerifiedAt: now,
+        passwordHash,
         phone: data.phone,
         gender: data.gender,
         age: Number(data.age),
@@ -106,7 +89,6 @@ export async function createEmployee(rawInput) {
       where: { email: data.email },
       data: { status: "Active" },
     });
-    await consumeEmailVerification(data.email);
 
     return {
       ok: true,
@@ -258,12 +240,16 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
   }
 
   const employeeDoc = await prisma.employee.findUnique({ where: { email } });
-  const userDoc = employeeDoc
-    ? null
-    : await prisma.user.findUnique({ where: { email } });
-  const account = employeeDoc || userDoc;
-
-  if (!account) {
+  if (!employeeDoc) {
+    const userDoc = await prisma.user.findUnique({ where: { email } });
+    if (userDoc) {
+      return {
+        ok: false,
+        status: 403,
+        message:
+          "Please complete and submit the Employee Registration form before signing in.",
+      };
+    }
     return {
       ok: false,
       status: 401,
@@ -271,7 +257,16 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  if (!account.passwordHash) {
+  let passwordHash = employeeDoc.passwordHash;
+  if (!passwordHash) {
+    const userDoc = await prisma.user.findUnique({
+      where: { email },
+      select: { passwordHash: true },
+    });
+    passwordHash = userDoc?.passwordHash || null;
+  }
+
+  if (!passwordHash) {
     return {
       ok: false,
       status: 400,
@@ -280,7 +275,7 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  const valid = verifyPassword(password, account.passwordHash);
+  const valid = verifyPassword(password, passwordHash);
   if (!valid) {
     return {
       ok: false,
@@ -289,21 +284,9 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  const plainAccount = employeeDoc
-    ? toPlainEmployee(employeeDoc)
-    : {
-        id: userDoc.id,
-        firstName: userDoc.firstName || userDoc.fullName || "",
-        lastName: userDoc.lastName || "",
-        email: userDoc.email,
-        employeeCode: "",
-        department: "",
-        status: userDoc.status || "Registered",
-      };
-
   return {
     ok: true,
     status: 200,
-    employee: plainAccount,
+    employee: toPlainEmployee(employeeDoc),
   };
 }
