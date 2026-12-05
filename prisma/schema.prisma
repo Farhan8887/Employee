@@ -31,6 +31,11 @@ model Employee {
   country               String?
   emergencyContactName  String?
   emergencyContactPhone String?
+  bankName              String?
+  bankAccountNumber     String?
+  ifscCode              String?
+  dependentName         String?
+  dependentRelation     String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 

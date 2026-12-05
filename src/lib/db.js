@@ -23,6 +23,11 @@ export function toPlainEmployee(doc) {
     country: doc.country || "",
     emergencyContactName: doc.emergencyContactName || "",
     emergencyContactPhone: doc.emergencyContactPhone || "",
+    bankName: doc.bankName || "",
+    bankAccountNumber: doc.bankAccountNumber || "",
+    ifscCode: doc.ifscCode || "",
+    dependentName: doc.dependentName || "",
+    dependentRelation: doc.dependentRelation || "",
     createdAt:
       doc.createdAt instanceof Date
         ? doc.createdAt.toISOString()

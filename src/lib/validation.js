@@ -22,6 +22,14 @@ export const WORK_MODES = ["Onsite", "Hybrid", "Remote"];
 
 export const EMPLOYEE_STATUSES = ["Registered", "Active"];
 
+export const DEPENDENT_RELATIONS = [
+  "Spouse",
+  "Parent",
+  "Child",
+  "Sibling",
+  "Other",
+];
+
 export const GENDERS = [
   "Male",
   "Female",
@@ -56,6 +64,11 @@ export const INITIAL_EMPLOYEE_FORM = {
   country: "",
   emergencyContactName: "",
   emergencyContactPhone: "",
+  bankName: "",
+  bankAccountNumber: "",
+  ifscCode: "",
+  dependentName: "",
+  dependentRelation: "",
 };
 
 function cleanString(value) {
@@ -346,6 +359,11 @@ export function normalizeEmployeeInput(raw = {}) {
     country: cleanString(raw.country),
     emergencyContactName: cleanString(raw.emergencyContactName),
     emergencyContactPhone: cleanString(raw.emergencyContactPhone),
+    bankName: cleanString(raw.bankName),
+    bankAccountNumber: cleanString(raw.bankAccountNumber),
+    ifscCode: cleanString(raw.ifscCode).toUpperCase(),
+    dependentName: cleanString(raw.dependentName),
+    dependentRelation: cleanString(raw.dependentRelation),
   };
 }
 
@@ -491,6 +509,33 @@ export function validateEmployeeInput(raw) {
   if (data.emergencyContactPhone && !isValidPhone(data.emergencyContactPhone)) {
     errors.emergencyContactPhone =
       "Enter a valid 10–15 digit emergency phone number.";
+  }
+
+  if (data.bankName.length > 100) {
+    errors.bankName = "Bank name must be 100 characters or fewer.";
+  }
+
+  if (
+    data.bankAccountNumber &&
+    !/^[A-Za-z0-9-]{6,30}$/.test(data.bankAccountNumber)
+  ) {
+    errors.bankAccountNumber =
+      "Account number must be 6–30 letters or digits.";
+  }
+
+  if (data.ifscCode && !/^[A-Z0-9-]{4,20}$/.test(data.ifscCode)) {
+    errors.ifscCode = "IFSC / Routing code must be 4–20 alphanumeric characters.";
+  }
+
+  if (data.dependentName.length > 100) {
+    errors.dependentName = "Dependent name must be 100 characters or fewer.";
+  }
+
+  if (
+    data.dependentRelation &&
+    !DEPENDENT_RELATIONS.includes(data.dependentRelation)
+  ) {
+    errors.dependentRelation = "Selected dependent relationship is not valid.";
   }
 
   return {

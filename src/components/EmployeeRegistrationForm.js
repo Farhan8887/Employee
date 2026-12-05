@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
   DEPARTMENTS,
+  DEPENDENT_RELATIONS,
   EMPLOYMENT_TYPES,
   GENDERS,
   INITIAL_EMPLOYEE_FORM,
@@ -828,6 +829,133 @@ export default function EmployeeRegistrationForm({
                     Boolean(fieldErrors.emergencyContactPhone)
                   )}
                 />
+              </FormField>
+            </div>
+          </section>
+
+          {/* Section 4: Bank & Dependents */}
+          <section className="space-y-4 pt-2">
+            <div className="border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                4. Bank &amp; Dependents
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Optional salary bank account and dependent/nominee details.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="bankName"
+                label="Bank Name"
+                error={fieldErrors.bankName}
+              >
+                <input
+                  id="bankName"
+                  name="bankName"
+                  type="text"
+                  placeholder="e.g. HDFC Bank"
+                  value={formValues.bankName}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.bankName)}
+                  aria-describedby={
+                    fieldErrors.bankName ? "bankName-error" : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.bankName))}
+                />
+              </FormField>
+
+              <FormField
+                id="bankAccountNumber"
+                label="Bank Account Number"
+                error={fieldErrors.bankAccountNumber}
+              >
+                <input
+                  id="bankAccountNumber"
+                  name="bankAccountNumber"
+                  type="text"
+                  placeholder="Enter account number"
+                  value={formValues.bankAccountNumber}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.bankAccountNumber)}
+                  aria-describedby={
+                    fieldErrors.bankAccountNumber
+                      ? "bankAccountNumber-error"
+                      : undefined
+                  }
+                  className={getInputClass(
+                    Boolean(fieldErrors.bankAccountNumber)
+                  )}
+                />
+              </FormField>
+
+              <FormField
+                id="ifscCode"
+                label="IFSC / Routing Code"
+                error={fieldErrors.ifscCode}
+              >
+                <input
+                  id="ifscCode"
+                  name="ifscCode"
+                  type="text"
+                  placeholder="e.g. HDFC0001234"
+                  value={formValues.ifscCode}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.ifscCode)}
+                  aria-describedby={
+                    fieldErrors.ifscCode ? "ifscCode-error" : undefined
+                  }
+                  className={`${getInputClass(Boolean(fieldErrors.ifscCode))} font-mono uppercase`}
+                />
+              </FormField>
+
+              <FormField
+                id="dependentName"
+                label="Dependent Full Name"
+                error={fieldErrors.dependentName}
+              >
+                <input
+                  id="dependentName"
+                  name="dependentName"
+                  type="text"
+                  placeholder="e.g. Ayesha Khan"
+                  value={formValues.dependentName}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.dependentName)}
+                  aria-describedby={
+                    fieldErrors.dependentName ? "dependentName-error" : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.dependentName))}
+                />
+              </FormField>
+
+              <FormField
+                id="dependentRelation"
+                label="Dependent Relationship"
+                error={fieldErrors.dependentRelation}
+              >
+                <select
+                  id="dependentRelation"
+                  name="dependentRelation"
+                  value={formValues.dependentRelation}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.dependentRelation)}
+                  aria-describedby={
+                    fieldErrors.dependentRelation
+                      ? "dependentRelation-error"
+                      : undefined
+                  }
+                  className={getInputClass(
+                    Boolean(fieldErrors.dependentRelation)
+                  )}
+                >
+                  <option value="">Select relationship...</option>
+                  {DEPENDENT_RELATIONS.map((rel) => (
+                    <option key={rel} value={rel}>
+                      {rel}
+                    </option>
+                  ))}
+                </select>
               </FormField>
             </div>
           </section>

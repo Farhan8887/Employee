@@ -82,6 +82,11 @@ export async function createEmployee(rawInput) {
         country: emptyToNull(data.country),
         emergencyContactName: emptyToNull(data.emergencyContactName),
         emergencyContactPhone: emptyToNull(data.emergencyContactPhone),
+        bankName: emptyToNull(data.bankName),
+        bankAccountNumber: emptyToNull(data.bankAccountNumber),
+        ifscCode: emptyToNull(data.ifscCode),
+        dependentName: emptyToNull(data.dependentName),
+        dependentRelation: emptyToNull(data.dependentRelation),
       },
     });
 
