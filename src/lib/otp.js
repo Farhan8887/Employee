@@ -502,8 +502,14 @@ export async function sendPasswordResetOtp(rawEmail) {
   }
 
   const [employee, user] = await Promise.all([
-    prisma.employee.findUnique({ where: { email }, select: { id: true } }),
-    prisma.user.findUnique({ where: { email }, select: { id: true } }),
+    prisma.employee.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
+    }),
+    prisma.user.findFirst({
+      where: { email: { equals: email, mode: "insensitive" } },
+      select: { id: true },
+    }),
   ]);
 
   if (!employee && !user) {
@@ -686,11 +692,11 @@ export async function resetPasswordWithOtp(
   const nextPasswordHash = hashPassword(newPassword);
   const [empUpdate, userUpdate] = await Promise.all([
     prisma.employee.updateMany({
-      where: { email },
+      where: { email: { equals: email, mode: "insensitive" } },
       data: { passwordHash: nextPasswordHash },
     }),
     prisma.user.updateMany({
-      where: { email },
+      where: { email: { equals: email, mode: "insensitive" } },
       data: { passwordHash: nextPasswordHash },
     }),
   ]);

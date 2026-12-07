@@ -3,11 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
+  DEPARTMENTS,
   DEPENDENT_RELATIONS,
+  EMPLOYMENT_TYPES,
   GENDERS,
   INITIAL_EMPLOYEE_FORM,
   MAX_EMPLOYEE_AGE,
   MIN_EMPLOYEE_AGE,
+  WORK_MODES,
   calculateAgeFromDob,
   formatDateToIso,
   getEmailSuggestion,
@@ -581,11 +584,173 @@ export default function EmployeeRegistrationForm({
             </div>
           </section>
 
-          {/* Section 2: Address & Emergency Contact */}
+          {/* Section 2: Role & Employment Details */}
           <section className="space-y-4 pt-2">
             <div className="border-b border-slate-100 pb-3 dark:border-slate-800">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                2. Address &amp; Emergency Contact
+                2. Role &amp; Employment Details
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Department assignment, role title, and onboarding start date.
+              </p>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                id="employeeCode"
+                label="Employee Code"
+                hint="Leave blank to auto-generate (e.g. EMP-1001)"
+                error={fieldErrors.employeeCode}
+              >
+                <input
+                  id="employeeCode"
+                  name="employeeCode"
+                  type="text"
+                  placeholder="Auto-generated if empty"
+                  value={formValues.employeeCode}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.employeeCode)}
+                  aria-describedby={
+                    fieldErrors.employeeCode ? "employeeCode-error" : undefined
+                  }
+                  className={`${getInputClass(
+                    Boolean(fieldErrors.employeeCode)
+                  )} font-mono uppercase`}
+                />
+              </FormField>
+
+              <FormField
+                id="department"
+                label="Department"
+                required
+                error={fieldErrors.department}
+              >
+                <select
+                  id="department"
+                  name="department"
+                  value={formValues.department}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.department)}
+                  aria-describedby={
+                    fieldErrors.department ? "department-error" : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.department))}
+                >
+                  <option value="">Select department...</option>
+                  {DEPARTMENTS.map((dept) => (
+                    <option key={dept} value={dept}>
+                      {dept}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField
+                id="jobTitle"
+                label="Job Title"
+                required
+                error={fieldErrors.jobTitle}
+              >
+                <input
+                  id="jobTitle"
+                  name="jobTitle"
+                  type="text"
+                  placeholder="e.g. Software Engineer"
+                  value={formValues.jobTitle}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.jobTitle)}
+                  aria-describedby={
+                    fieldErrors.jobTitle ? "jobTitle-error" : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.jobTitle))}
+                />
+              </FormField>
+
+              <FormField
+                id="startDate"
+                label="Start Date"
+                required
+                hint="Format: DD/MM/YYYY — or pick any date from calendar"
+                error={fieldErrors.startDate}
+              >
+                <DateOfBirthInput
+                  id="startDate"
+                  name="startDate"
+                  allowFuture
+                  value={formValues.startDate}
+                  onValueChange={(nextStartDate) =>
+                    handleFieldChange({
+                      target: { name: "startDate", value: nextStartDate },
+                    })
+                  }
+                  onBlur={handleFieldBlur}
+                  aria-invalid={Boolean(fieldErrors.startDate)}
+                  aria-describedby={
+                    fieldErrors.startDate ? "startDate-error" : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.startDate))}
+                />
+              </FormField>
+
+              <FormField
+                id="employmentType"
+                label="Employment Type"
+                required
+                error={fieldErrors.employmentType}
+              >
+                <select
+                  id="employmentType"
+                  name="employmentType"
+                  value={formValues.employmentType}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.employmentType)}
+                  aria-describedby={
+                    fieldErrors.employmentType
+                      ? "employmentType-error"
+                      : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.employmentType))}
+                >
+                  {EMPLOYMENT_TYPES.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField
+                id="workMode"
+                label="Work Mode"
+                required
+                error={fieldErrors.workMode}
+              >
+                <select
+                  id="workMode"
+                  name="workMode"
+                  value={formValues.workMode}
+                  onChange={handleFieldChange}
+                  aria-invalid={Boolean(fieldErrors.workMode)}
+                  aria-describedby={
+                    fieldErrors.workMode ? "workMode-error" : undefined
+                  }
+                  className={getInputClass(Boolean(fieldErrors.workMode))}
+                >
+                  {WORK_MODES.map((mode) => (
+                    <option key={mode} value={mode}>
+                      {mode}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+            </div>
+          </section>
+
+          {/* Section 3: Address & Emergency Contact */}
+          <section className="space-y-4 pt-2">
+            <div className="border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                3. Address &amp; Emergency Contact
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Optional residential address and emergency contact information.
@@ -702,11 +867,11 @@ export default function EmployeeRegistrationForm({
             </div>
           </section>
 
-          {/* Section 3: Bank & Dependents */}
+          {/* Section 4: Bank & Dependents */}
           <section className="space-y-4 pt-2">
             <div className="border-b border-slate-100 pb-3 dark:border-slate-800">
               <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                3. Bank &amp; Dependents
+                4. Bank &amp; Dependents
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Optional salary bank account and dependent/nominee details.

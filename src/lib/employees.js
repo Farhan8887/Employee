@@ -255,9 +255,15 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  const employeeDoc = await prisma.employee.findUnique({ where: { email } });
+  const employeeDoc = await prisma.employee.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
+  });
+  const userDoc = await prisma.user.findFirst({
+    where: { email: { equals: email, mode: "insensitive" } },
+    select: { id: true, passwordHash: true },
+  });
+
   if (!employeeDoc) {
-    const userDoc = await prisma.user.findUnique({ where: { email } });
     if (userDoc) {
       return {
         ok: false,
@@ -273,16 +279,10 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  let passwordHash = employeeDoc.passwordHash;
-  if (!passwordHash) {
-    const userDoc = await prisma.user.findUnique({
-      where: { email },
-      select: { passwordHash: true },
-    });
-    passwordHash = userDoc?.passwordHash || null;
-  }
+  const empHash = employeeDoc.passwordHash;
+  const userHash = userDoc?.passwordHash;
 
-  if (!passwordHash) {
+  if (!empHash && !userHash) {
     return {
       ok: false,
       status: 400,
@@ -291,7 +291,9 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  const valid = verifyPassword(password, passwordHash);
+  const valid =
+    (empHash ? verifyPassword(password, empHash) : false) ||
+    (userHash ? verifyPassword(password, userHash) : false);
   if (!valid) {
     return {
       ok: false,

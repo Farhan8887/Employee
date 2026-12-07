@@ -466,22 +466,27 @@ export function validateEmployeeInput(raw) {
     }
   }
 
-  if (data.department && !DEPARTMENTS.includes(data.department)) {
+  if (!data.department) {
+    errors.department = "Please select a department.";
+  } else if (!DEPARTMENTS.includes(data.department)) {
     errors.department = "Selected department is not valid.";
   }
 
-  if (
-    data.jobTitle &&
-    (data.jobTitle.length < 2 || data.jobTitle.length > 100)
-  ) {
+  if (!data.jobTitle) {
+    errors.jobTitle = "Job title is required.";
+  } else if (data.jobTitle.length < 2 || data.jobTitle.length > 100) {
     errors.jobTitle = "Job title must be between 2 and 100 characters.";
   }
 
-  if (data.employmentType && !EMPLOYMENT_TYPES.includes(data.employmentType)) {
+  if (!data.employmentType) {
+    errors.employmentType = "Please select an employment type.";
+  } else if (!EMPLOYMENT_TYPES.includes(data.employmentType)) {
     errors.employmentType = "Selected employment type is not valid.";
   }
 
-  if (data.workMode && !WORK_MODES.includes(data.workMode)) {
+  if (!data.workMode) {
+    errors.workMode = "Please select a work mode.";
+  } else if (!WORK_MODES.includes(data.workMode)) {
     errors.workMode = "Selected work mode is not valid.";
   }
 
@@ -489,7 +494,9 @@ export function validateEmployeeInput(raw) {
     errors.status = "Selected status is not valid.";
   }
 
-  if (data.startDate) {
+  if (!data.startDate) {
+    errors.startDate = "Start date is required.";
+  } else {
     const parsedStart = parseDateParts(data.startDate);
     if (!parsedStart) {
       errors.startDate = "Enter a valid start date (DD/MM/YYYY).";
