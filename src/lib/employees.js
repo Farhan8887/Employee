@@ -1,7 +1,11 @@
 import { hashPassword, verifyPassword } from "./auth";
 import { toPlainEmployee } from "./db";
 import { prisma } from "./prisma";
-import { getEmailValidationError, validateEmployeeInput } from "./validation";
+import {
+  formatDateToDDMMYYYY,
+  getEmailValidationError,
+  validateEmployeeInput,
+} from "./validation";
 
 function emptyToNull(value) {
   return value ? value : null;
@@ -71,12 +75,14 @@ export async function createEmployee(rawInput) {
         gender: data.gender,
         age: Number(data.age),
         dateOfBirth: emptyToNull(data.dateOfBirth),
-        department: data.department,
-        jobTitle: data.jobTitle,
-        employmentType: data.employmentType,
-        workMode: data.workMode,
+        department: data.department || "General",
+        jobTitle: data.jobTitle || "Employee",
+        employmentType: data.employmentType || "Full-time",
+        workMode: data.workMode || "Onsite",
         status: "Active",
-        startDate: data.startDate,
+        startDate:
+          data.startDate ||
+          formatDateToDDMMYYYY(now.toLocaleDateString("en-CA")),
         address: emptyToNull(data.address),
         city: emptyToNull(data.city),
         country: emptyToNull(data.country),

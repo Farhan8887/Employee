@@ -201,30 +201,31 @@ export default function DashboardShell({
     MENU_ITEMS.find((item) => item.id === activeTab) || MENU_ITEMS[0];
 
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:flex-row lg:items-start lg:px-8">
-      {/* Mobile Sidebar Toggle */}
-      <div className="flex items-center justify-between rounded-2xl border border-slate-800 bg-slate-950 px-4 py-3 text-white lg:hidden">
-        <div className="flex items-center gap-3">
-          <p className="text-sm font-semibold">{activeMenuItem.label}</p>
+    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
+      {/* Top Dashboard Menu Bar */}
+      <aside className="w-full rounded-3xl border border-slate-800 bg-[#0b1220] p-3.5 text-slate-200 shadow-lg">
+        <div className="flex items-center justify-between lg:hidden">
+          <p className="text-sm font-semibold text-white">
+            {activeMenuItem.label}
+          </p>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+          >
+            {mobileMenuOpen ? "Close Menu" : "Menu"}
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen((prev) => !prev)}
-          className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-        >
-          {mobileMenuOpen ? "Close Menu" : "Menu"}
-        </button>
-      </div>
 
-      {/* Left Side Menu Bar */}
-      <aside
-        className={`${
-          mobileMenuOpen ? "flex" : "hidden"
-        } w-full shrink-0 flex-col justify-between rounded-3xl border border-slate-800 bg-[#0b1220] p-4 text-slate-200 shadow-lg lg:sticky lg:top-20 lg:flex lg:w-72`}
-      >
-        <div>
-          {/* Navigation Items */}
-          <nav aria-label="Dashboard Menu" className="space-y-1">
+        <div
+          className={`${
+            mobileMenuOpen ? "mt-3 flex" : "hidden"
+          } flex-col gap-3 lg:mt-0 lg:flex lg:flex-row lg:items-center lg:justify-between`}
+        >
+          <nav
+            aria-label="Dashboard Menu"
+            className="flex flex-wrap items-center gap-1.5"
+          >
             {MENU_ITEMS.map((item) => {
               const isSelected = activeTab === item.id;
               return (
@@ -235,26 +236,23 @@ export default function DashboardShell({
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
                   }}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                  className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium transition sm:text-sm ${
                     isSelected
                       ? "bg-emerald-600 text-white shadow-sm"
                       : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
                   }`}
                 >
                   <MenuIcon id={item.id} />
-                  <span className="truncate">{item.label}</span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
-        </div>
 
-        {/* Active Data Scope Footer Card */}
-        <div className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-3.5">
-          <p className="text-xs font-semibold text-white">Active Data Scope</p>
-          <p className="mt-0.5 text-xs text-slate-400">
-            Viewing {fullName} (1 employee)
-          </p>
+          <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2 text-xs text-slate-400">
+            <span className="font-semibold text-white">Scope:</span>{" "}
+            {fullName} (1 employee)
+          </div>
         </div>
       </aside>
 
