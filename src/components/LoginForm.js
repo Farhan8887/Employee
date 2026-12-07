@@ -578,6 +578,21 @@ export default function LoginForm({ initialView = "login" }) {
 
       {view === "signup" && (
         <form onSubmit={handleSignupSubmit} className="space-y-4">
+          <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950">
+            <span className="font-medium text-slate-600 dark:text-slate-300">
+              Account Status
+            </span>
+            <span
+              className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-semibold ${
+                isSignupEmailVerified
+                  ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300"
+                  : "bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
+              }`}
+            >
+              {isSignupEmailVerified ? "Active" : "Registered"}
+            </span>
+          </div>
+
           <div>
             <label
               htmlFor="signup-fullname"
@@ -620,7 +635,7 @@ export default function LoginForm({ initialView = "login" }) {
               />
               {isSignupEmailVerified ? (
                 <span className="inline-flex shrink-0 items-center justify-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-xs font-semibold text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/50 dark:text-emerald-300">
-                  &#10003; Verified
+                  &#10003; Active
                 </span>
               ) : (
                 <button

@@ -95,7 +95,7 @@ export async function createUserAccount(rawInput) {
         firstName,
         lastName,
         email,
-        status: "Registered",
+        status: "Active",
         passwordHash: hashPassword(password),
       },
     });
