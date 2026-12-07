@@ -226,13 +226,25 @@ export default function LoginForm({ initialView = "login" }) {
       const data = await response.json();
 
       if (!response.ok) {
-        const msg = data.error || "Incorrect email or password.";
+        const msg =
+          data.error || data.message || "Incorrect email or password.";
         setError(msg);
         showToast({
           type: "error",
-          title: "Incorrect Password",
+          title: "Sign In Failed",
           message: msg,
         });
+        return;
+      }
+
+      if (data.needsRegistration) {
+        showToast({
+          type: "info",
+          title: "Complete Registration",
+          message: "Please fill out the Employee Registration form to continue.",
+        });
+        router.push("/register");
+        router.refresh();
         return;
       }
 

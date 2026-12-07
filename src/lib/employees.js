@@ -260,18 +260,18 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
   });
   const userDoc = await prisma.user.findFirst({
     where: { email: { equals: email, mode: "insensitive" } },
-    select: { id: true, passwordHash: true },
+    select: {
+      id: true,
+      fullName: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      status: true,
+      passwordHash: true,
+    },
   });
 
-  if (!employeeDoc) {
-    if (userDoc) {
-      return {
-        ok: false,
-        status: 403,
-        message:
-          "Please complete and submit the Employee Registration form before signing in.",
-      };
-    }
+  if (!employeeDoc && !userDoc) {
     return {
       ok: false,
       status: 401,
@@ -279,7 +279,7 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
-  const empHash = employeeDoc.passwordHash;
+  const empHash = employeeDoc?.passwordHash;
   const userHash = userDoc?.passwordHash;
 
   if (!empHash && !userHash) {
@@ -302,9 +302,27 @@ export async function authenticateEmployeeByPassword(rawEmail, rawPassword) {
     };
   }
 
+  if (!employeeDoc) {
+    return {
+      ok: true,
+      status: 200,
+      needsRegistration: true,
+      employee: {
+        id: userDoc.id,
+        firstName: userDoc.firstName || userDoc.fullName || "",
+        lastName: userDoc.lastName || "",
+        email: userDoc.email,
+        employeeCode: "",
+        department: "",
+        status: userDoc.status || "Active",
+      },
+    };
+  }
+
   return {
     ok: true,
     status: 200,
+    needsRegistration: false,
     employee: toPlainEmployee(employeeDoc),
   };
 }

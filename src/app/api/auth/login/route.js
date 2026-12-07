@@ -25,6 +25,7 @@ export async function POST(request) {
     if (!result.ok) {
       return NextResponse.json(
         {
+          error: result.message,
           message: result.message,
           errors: result.errors,
         },
@@ -35,6 +36,7 @@ export async function POST(request) {
     const token = createSessionToken(result.employee);
     const response = NextResponse.json({
       message: "Signed in successfully.",
+      needsRegistration: Boolean(result.needsRegistration),
       employee: result.employee,
     });
     response.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
