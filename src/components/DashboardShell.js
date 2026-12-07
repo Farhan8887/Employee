@@ -417,14 +417,31 @@ export default function DashboardShell({
                     value={employee.bankAccountNumber}
                   />
                   <DetailRow label="IFSC / Routing Code" value={employee.ifscCode} />
-                  <DetailRow
-                    label="Dependent Name"
-                    value={employee.dependentName}
-                  />
-                  <DetailRow
-                    label="Dependent Relationship"
-                    value={employee.dependentRelation}
-                  />
+                  {Array.isArray(employee.dependents) &&
+                  employee.dependents.length > 0 ? (
+                    employee.dependents.map((dep, idx) => (
+                      <DetailRow
+                        key={`${dep.name}-${idx}`}
+                        label={`Dependent #${idx + 1}`}
+                        value={
+                          dep.relation
+                            ? `${dep.name} (${dep.relation})`
+                            : dep.name
+                        }
+                      />
+                    ))
+                  ) : (
+                    <DetailRow
+                      label="Dependents"
+                      value={
+                        employee.dependentName
+                          ? employee.dependentRelation
+                            ? `${employee.dependentName} (${employee.dependentRelation})`
+                            : employee.dependentName
+                          : "—"
+                      }
+                    />
+                  )}
                 </div>
               </section>
             </div>

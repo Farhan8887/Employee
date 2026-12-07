@@ -85,8 +85,13 @@ export async function createEmployee(rawInput) {
         bankName: emptyToNull(data.bankName),
         bankAccountNumber: emptyToNull(data.bankAccountNumber),
         ifscCode: emptyToNull(data.ifscCode),
-        dependentName: emptyToNull(data.dependentName),
-        dependentRelation: emptyToNull(data.dependentRelation),
+        dependentName: emptyToNull(
+          data.dependents[0]?.name || data.dependentName
+        ),
+        dependentRelation: emptyToNull(
+          data.dependents[0]?.relation || data.dependentRelation
+        ),
+        dependents: data.dependents,
       },
     });
 

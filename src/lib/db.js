@@ -1,5 +1,26 @@
 export function toPlainEmployee(doc) {
   if (!doc) return null;
+  const rawDependents = Array.isArray(doc.dependents)
+    ? doc.dependents
+        .map((d) => ({
+          name: d?.name || "",
+          relation: d?.relation || "",
+        }))
+        .filter((d) => d.name || d.relation)
+    : [];
+
+  const dependents =
+    rawDependents.length > 0
+      ? rawDependents
+      : doc.dependentName || doc.dependentRelation
+        ? [
+            {
+              name: doc.dependentName || "",
+              relation: doc.dependentRelation || "",
+            },
+          ]
+        : [];
+
   return {
     id: doc.id ? String(doc.id) : doc._id.toString(),
     employeeCode: doc.employeeCode || "",
@@ -26,8 +47,9 @@ export function toPlainEmployee(doc) {
     bankName: doc.bankName || "",
     bankAccountNumber: doc.bankAccountNumber || "",
     ifscCode: doc.ifscCode || "",
-    dependentName: doc.dependentName || "",
-    dependentRelation: doc.dependentRelation || "",
+    dependentName: doc.dependentName || dependents[0]?.name || "",
+    dependentRelation: doc.dependentRelation || dependents[0]?.relation || "",
+    dependents,
     createdAt:
       doc.createdAt instanceof Date
         ? doc.createdAt.toISOString()

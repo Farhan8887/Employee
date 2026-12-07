@@ -69,6 +69,7 @@ export const INITIAL_EMPLOYEE_FORM = {
   ifscCode: "",
   dependentName: "",
   dependentRelation: "",
+  dependents: [{ name: "", relation: "" }],
 };
 
 function cleanString(value) {
@@ -364,6 +365,21 @@ export function normalizeEmployeeInput(raw = {}) {
     ifscCode: cleanString(raw.ifscCode).toUpperCase(),
     dependentName: cleanString(raw.dependentName),
     dependentRelation: cleanString(raw.dependentRelation),
+    dependents: Array.isArray(raw.dependents)
+      ? raw.dependents
+          .map((d) => ({
+            name: cleanString(d?.name),
+            relation: cleanString(d?.relation),
+          }))
+          .filter((d) => d.name || d.relation)
+      : cleanString(raw.dependentName) || cleanString(raw.dependentRelation)
+        ? [
+            {
+              name: cleanString(raw.dependentName),
+              relation: cleanString(raw.dependentRelation),
+            },
+          ]
+        : [],
   };
 }
 
@@ -536,6 +552,22 @@ export function validateEmployeeInput(raw) {
     !DEPENDENT_RELATIONS.includes(data.dependentRelation)
   ) {
     errors.dependentRelation = "Selected dependent relationship is not valid.";
+  }
+
+  for (let i = 0; i < data.dependents.length; i += 1) {
+    const dep = data.dependents[i];
+    if (!dep.name) {
+      errors.dependents = `Dependent #${i + 1} name is required when relationship is selected.`;
+      break;
+    }
+    if (dep.name.length > 100) {
+      errors.dependents = `Dependent #${i + 1} name must be 100 characters or fewer.`;
+      break;
+    }
+    if (dep.relation && !DEPENDENT_RELATIONS.includes(dep.relation)) {
+      errors.dependents = `Dependent #${i + 1} relationship is not valid.`;
+      break;
+    }
   }
 
   return {

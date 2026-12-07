@@ -179,6 +179,7 @@ export default function EmployeeRegistrationForm({
   function handleReset() {
     setFormValues({
       ...INITIAL_EMPLOYEE_FORM,
+      dependents: [{ name: "", relation: "" }],
       firstName: defaultFirstName,
       lastName: defaultLastName,
       email: initialEmail,
@@ -186,6 +187,39 @@ export default function EmployeeRegistrationForm({
     });
     setFieldErrors({});
     setServerError("");
+  }
+
+  function handleDependentChange(index, field, value) {
+    setFormValues((prev) => ({
+      ...prev,
+      dependents: prev.dependents.map((dep, idx) =>
+        idx === index ? { ...dep, [field]: value } : dep
+      ),
+    }));
+    if (fieldErrors.dependents) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next.dependents;
+        return next;
+      });
+    }
+  }
+
+  function handleAddDependent() {
+    setFormValues((prev) => ({
+      ...prev,
+      dependents: [...prev.dependents, { name: "", relation: "" }],
+    }));
+  }
+
+  function handleRemoveDependent(index) {
+    setFormValues((prev) => {
+      const next = prev.dependents.filter((_, idx) => idx !== index);
+      return {
+        ...prev,
+        dependents: next.length > 0 ? next : [{ name: "", relation: "" }],
+      };
+    });
   }
 
   async function handleSubmit(event) {
@@ -252,7 +286,7 @@ export default function EmployeeRegistrationForm({
       showToast({
         type: "success",
         title: "Registered & Active",
-        message: `${savedEmployee.firstName} ${savedEmployee.lastName} is now Active. Redirecting to Sign In...`,
+        message: `${savedEmployee.firstName} ${savedEmployee.lastName} is now Active. Opening your dashboard...`,
       });
       feedbackRef.current?.scrollIntoView({
         behavior: "smooth",
@@ -262,9 +296,9 @@ export default function EmployeeRegistrationForm({
         clearTimeout(redirectTimerRef.current);
       }
       redirectTimerRef.current = setTimeout(() => {
-        router.push("/");
+        router.push("/dashboard");
         router.refresh();
-      }, 1800);
+      }, 1500);
     } catch {
       setCreatedEmployee(null);
       const netMsg =
@@ -307,7 +341,7 @@ export default function EmployeeRegistrationForm({
                     <span className="font-mono text-xs">
                       {createdEmployee.email}
                     </span>
-                    . Redirecting to Sign In...
+                    . Opening your dashboard...
                   </p>
                 </div>
               </div>
@@ -893,6 +927,7 @@ export default function EmployeeRegistrationForm({
                 id="ifscCode"
                 label="IFSC / Routing Code"
                 error={fieldErrors.ifscCode}
+                className="sm:col-span-2"
               >
                 <input
                   id="ifscCode"
@@ -908,55 +943,99 @@ export default function EmployeeRegistrationForm({
                   className={`${getInputClass(Boolean(fieldErrors.ifscCode))} font-mono uppercase`}
                 />
               </FormField>
+            </div>
 
-              <FormField
-                id="dependentName"
-                label="Dependent Full Name"
-                error={fieldErrors.dependentName}
-              >
-                <input
-                  id="dependentName"
-                  name="dependentName"
-                  type="text"
-                  placeholder="e.g. Ayesha Khan"
-                  value={formValues.dependentName}
-                  onChange={handleFieldChange}
-                  aria-invalid={Boolean(fieldErrors.dependentName)}
-                  aria-describedby={
-                    fieldErrors.dependentName ? "dependentName-error" : undefined
-                  }
-                  className={getInputClass(Boolean(fieldErrors.dependentName))}
-                />
-              </FormField>
-
-              <FormField
-                id="dependentRelation"
-                label="Dependent Relationship"
-                error={fieldErrors.dependentRelation}
-              >
-                <select
-                  id="dependentRelation"
-                  name="dependentRelation"
-                  value={formValues.dependentRelation}
-                  onChange={handleFieldChange}
-                  aria-invalid={Boolean(fieldErrors.dependentRelation)}
-                  aria-describedby={
-                    fieldErrors.dependentRelation
-                      ? "dependentRelation-error"
-                      : undefined
-                  }
-                  className={getInputClass(
-                    Boolean(fieldErrors.dependentRelation)
-                  )}
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-950/60">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Dependents / Nominees
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Attach one or more dependents for benefits and insurance.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddDependent}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 dark:border-indigo-900/70 dark:bg-indigo-950/60 dark:text-indigo-300"
                 >
-                  <option value="">Select relationship...</option>
-                  {DEPENDENT_RELATIONS.map((rel) => (
-                    <option key={rel} value={rel}>
-                      {rel}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
+                  + Add Dependent
+                </button>
+              </div>
+
+              {fieldErrors.dependents ? (
+                <p
+                  role="alert"
+                  className="text-xs font-medium text-rose-600 dark:text-rose-400"
+                >
+                  {fieldErrors.dependents}
+                </p>
+              ) : null}
+
+              <div className="space-y-3">
+                {formValues.dependents.map((dep, index) => (
+                  <div
+                    key={index}
+                    className="grid gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-[1fr_1fr_auto] sm:items-end dark:border-slate-800 dark:bg-slate-900"
+                  >
+                    <div>
+                      <label
+                        htmlFor={`dependent-name-${index}`}
+                        className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300"
+                      >
+                        Dependent #{index + 1} Full Name
+                      </label>
+                      <input
+                        id={`dependent-name-${index}`}
+                        type="text"
+                        placeholder="e.g. Ayesha Khan"
+                        value={dep.name}
+                        onChange={(e) =>
+                          handleDependentChange(index, "name", e.target.value)
+                        }
+                        className={getInputClass(false)}
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`dependent-relation-${index}`}
+                        className="mb-1 block text-xs font-medium text-slate-600 dark:text-slate-300"
+                      >
+                        Relationship
+                      </label>
+                      <select
+                        id={`dependent-relation-${index}`}
+                        value={dep.relation}
+                        onChange={(e) =>
+                          handleDependentChange(
+                            index,
+                            "relation",
+                            e.target.value
+                          )
+                        }
+                        className={getInputClass(false)}
+                      >
+                        <option value="">Select relationship...</option>
+                        {DEPENDENT_RELATIONS.map((rel) => (
+                          <option key={rel} value={rel}>
+                            {rel}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveDependent(index)}
+                      className="rounded-lg border border-slate-200 px-3 py-2.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:border-slate-700 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           </section>
 

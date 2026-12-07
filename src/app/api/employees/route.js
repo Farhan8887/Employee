@@ -1,6 +1,10 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE_NAME, getSessionCookieOptions } from "@/lib/auth";
+import {
+  SESSION_COOKIE_NAME,
+  createSessionToken,
+  getSessionCookieOptions,
+} from "@/lib/auth";
 import { createEmployee, listEmployees } from "@/lib/employees";
 
 export async function GET(request) {
@@ -71,10 +75,12 @@ export async function POST(request) {
       { status: 201 }
     );
 
-    response.cookies.set(SESSION_COOKIE_NAME, "", {
-      ...getSessionCookieOptions(),
-      maxAge: 0,
-    });
+    const token = createSessionToken(result.employee);
+    response.cookies.set(
+      SESSION_COOKIE_NAME,
+      token,
+      getSessionCookieOptions()
+    );
 
     return response;
   } catch (error) {
