@@ -1,21 +1,24 @@
 import { redirect } from "next/navigation";
 import RegisterPageView from "@/components/RegisterPageView";
-import { getSessionUser } from "@/lib/auth";
+import { getAdminSession, getSessionUser } from "@/lib/auth";
 
 export const metadata = {
   title: "Register Employee | Employee Registration",
 };
 
 export default async function RegisterPage() {
-  const currentUser = await getSessionUser();
-  if (!currentUser) {
+  const [currentUser, admin] = await Promise.all([
+    getSessionUser(),
+    getAdminSession(),
+  ]);
+  if (!currentUser && !admin) {
     redirect("/");
   }
 
   return (
     <RegisterPageView
-      initialEmail={currentUser.email || ""}
-      initialFullName={currentUser.name || ""}
+      initialEmail={currentUser?.email || ""}
+      initialFullName={currentUser?.name || ""}
     />
   );
 }

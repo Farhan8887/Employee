@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import CopyJwtButton from "./CopyJwtButton";
 import {
@@ -165,12 +166,20 @@ export default function DashboardShell({
   employee,
   allEmployees = [],
   jwtToken = "",
+  isAdmin = false,
+  onDeleteEmployee = null,
+  deletingId = "",
 }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedId, setSelectedId] = useState(
+    employee?.id || allEmployees[0]?.id || ""
+  );
 
-  const fullName = `${employee.firstName} ${employee.lastName}`.trim();
+  const activeEmployee =
+    allEmployees.find((emp) => emp.id === selectedId) || employee;
+  const fullName = `${activeEmployee.firstName} ${activeEmployee.lastName}`.trim();
 
   const filteredEmployees = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -251,7 +260,9 @@ export default function DashboardShell({
 
           <div className="shrink-0 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-2 text-xs text-slate-400">
             <span className="font-semibold text-white">Scope:</span>{" "}
-            {fullName} (1 employee)
+            {isAdmin
+              ? `All Employees (${allEmployees.length} staff)`
+              : `${fullName} (1 employee)`}
           </div>
         </div>
       </aside>
@@ -265,10 +276,10 @@ export default function DashboardShell({
                 <div>
                   <div className="flex flex-wrap items-center gap-2.5">
                     <span className="inline-flex items-center rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
-                      {employee.status || "Active"}
+                      {activeEmployee.status || "Active"}
                     </span>
                     <span className="inline-flex items-center rounded-full bg-indigo-50 px-3 py-1 font-mono text-xs font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                      {employee.employeeCode}
+                      {activeEmployee.employeeCode}
                     </span>
                   </div>
 
@@ -276,8 +287,8 @@ export default function DashboardShell({
                     {fullName}
                   </h1>
                   <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                    {employee.jobTitle} &middot; {employee.department} &middot;{" "}
-                    {employee.email}
+                    {activeEmployee.jobTitle} &middot;{" "}
+                    {activeEmployee.department} &middot; {activeEmployee.email}
                   </p>
                 </div>
               </div>
@@ -288,7 +299,7 @@ export default function DashboardShell({
                     Account Status
                   </p>
                   <p className="mt-1 text-lg font-bold text-emerald-600 dark:text-emerald-400">
-                    {employee.status || "Active"}
+                    {activeEmployee.status || "Active"}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
@@ -296,7 +307,7 @@ export default function DashboardShell({
                     Employee Code
                   </p>
                   <p className="mt-1 font-mono text-lg font-bold text-slate-900 dark:text-white">
-                    {employee.employeeCode}
+                    {activeEmployee.employeeCode}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
@@ -304,7 +315,7 @@ export default function DashboardShell({
                     Department
                   </p>
                   <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                    {employee.department}
+                    {activeEmployee.department}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
@@ -312,7 +323,8 @@ export default function DashboardShell({
                     Work Arrangement
                   </p>
                   <p className="mt-1 text-lg font-bold text-slate-900 dark:text-white">
-                    {employee.workMode} &middot; {employee.employmentType}
+                    {activeEmployee.workMode} &middot;{" "}
+                    {activeEmployee.employmentType}
                   </p>
                 </div>
               </div>
@@ -347,17 +359,17 @@ export default function DashboardShell({
                   <DetailRow label="Full Name" value={fullName} />
                   <DetailRow
                     label="Email Address"
-                    value={`${employee.email}${employee.emailVerified ? " (Verified)" : ""}`}
+                    value={`${activeEmployee.email}${activeEmployee.emailVerified ? " (Verified)" : ""}`}
                   />
-                  <DetailRow label="Phone Number" value={employee.phone} />
-                  <DetailRow label="Gender" value={employee.gender} />
+                  <DetailRow label="Phone Number" value={activeEmployee.phone} />
+                  <DetailRow label="Gender" value={activeEmployee.gender} />
                   <DetailRow
                     label="Age"
-                    value={employee.age ? `${employee.age} years` : "—"}
+                    value={activeEmployee.age ? `${activeEmployee.age} years` : "—"}
                   />
                   <DetailRow
                     label="Date of Birth"
-                    value={formatDateToDDMMYYYY(employee.dateOfBirth)}
+                    value={formatDateToDDMMYYYY(activeEmployee.dateOfBirth)}
                   />
                 </div>
               </section>
@@ -369,18 +381,24 @@ export default function DashboardShell({
                 <div className="mt-4 grid gap-3 sm:grid-cols-2">
                   <DetailRow
                     label="Employee Code"
-                    value={employee.employeeCode}
+                    value={activeEmployee.employeeCode}
                   />
-                  <DetailRow label="Department" value={employee.department} />
-                  <DetailRow label="Job Title" value={employee.jobTitle} />
+                  <DetailRow
+                    label="Department"
+                    value={activeEmployee.department}
+                  />
+                  <DetailRow
+                    label="Job Title"
+                    value={activeEmployee.jobTitle}
+                  />
                   <DetailRow
                     label="Employment Type"
-                    value={employee.employmentType}
+                    value={activeEmployee.employmentType}
                   />
-                  <DetailRow label="Work Mode" value={employee.workMode} />
+                  <DetailRow label="Work Mode" value={activeEmployee.workMode} />
                   <DetailRow
                     label="Start Date"
-                    value={formatDateToDDMMYYYY(employee.startDate)}
+                    value={formatDateToDDMMYYYY(activeEmployee.startDate)}
                   />
                 </div>
               </section>
@@ -390,16 +408,19 @@ export default function DashboardShell({
                   Address &amp; Emergency Contact
                 </h2>
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <DetailRow label="Street Address" value={employee.address} />
-                  <DetailRow label="City" value={employee.city} />
-                  <DetailRow label="Country" value={employee.country} />
+                  <DetailRow
+                    label="Street Address"
+                    value={activeEmployee.address}
+                  />
+                  <DetailRow label="City" value={activeEmployee.city} />
+                  <DetailRow label="Country" value={activeEmployee.country} />
                   <DetailRow
                     label="Emergency Contact Name"
-                    value={employee.emergencyContactName}
+                    value={activeEmployee.emergencyContactName}
                   />
                   <DetailRow
                     label="Emergency Contact Phone"
-                    value={employee.emergencyContactPhone}
+                    value={activeEmployee.emergencyContactPhone}
                   />
                 </div>
               </section>
@@ -409,15 +430,21 @@ export default function DashboardShell({
                   Bank &amp; Dependents
                 </h2>
                 <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <DetailRow label="Bank Name" value={employee.bankName} />
+                  <DetailRow
+                    label="Bank Name"
+                    value={activeEmployee.bankName}
+                  />
                   <DetailRow
                     label="Account Number"
-                    value={employee.bankAccountNumber}
+                    value={activeEmployee.bankAccountNumber}
                   />
-                  <DetailRow label="IFSC / Routing Code" value={employee.ifscCode} />
-                  {Array.isArray(employee.dependents) &&
-                  employee.dependents.length > 0 ? (
-                    employee.dependents.map((dep, idx) => (
+                  <DetailRow
+                    label="IFSC / Routing Code"
+                    value={activeEmployee.ifscCode}
+                  />
+                  {Array.isArray(activeEmployee.dependents) &&
+                  activeEmployee.dependents.length > 0 ? (
+                    activeEmployee.dependents.map((dep, idx) => (
                       <DetailRow
                         key={`${dep.name}-${idx}`}
                         label={`Dependent #${idx + 1}`}
@@ -432,10 +459,10 @@ export default function DashboardShell({
                     <DetailRow
                       label="Dependents"
                       value={
-                        employee.dependentName
-                          ? employee.dependentRelation
-                            ? `${employee.dependentName} (${employee.dependentRelation})`
-                            : employee.dependentName
+                        activeEmployee.dependentName
+                          ? activeEmployee.dependentRelation
+                            ? `${activeEmployee.dependentName} (${activeEmployee.dependentRelation})`
+                            : activeEmployee.dependentName
                           : "—"
                       }
                     />
@@ -457,13 +484,23 @@ export default function DashboardShell({
                   {allEmployees.length} total staff members in your organization.
                 </p>
               </div>
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search by name, code, email..."
-                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 sm:w-72 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search by name, code, email..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 sm:w-72 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+                {isAdmin ? (
+                  <Link
+                    href="/register"
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
+                  >
+                    + Add Employee Form
+                  </Link>
+                ) : null}
+              </div>
             </div>
 
             <div className="mt-6 overflow-x-auto">
@@ -474,36 +511,70 @@ export default function DashboardShell({
                     <th className="py-3 pr-4">Employee</th>
                     <th className="py-3 pr-4">Department</th>
                     <th className="py-3 pr-4">Mode</th>
-                    <th className="py-3">Status</th>
+                    <th className="py-3 pr-4">Status</th>
+                    {isAdmin ? <th className="py-3 text-right">Actions</th> : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {filteredEmployees.map((emp) => (
-                    <tr key={emp.id}>
-                      <td className="py-3 pr-4 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
-                        {emp.employeeCode}
-                      </td>
-                      <td className="py-3 pr-4">
-                        <p className="font-semibold text-slate-900 dark:text-white">
-                          {emp.firstName} {emp.lastName}
-                        </p>
-                        <p className="text-xs text-slate-500 dark:text-slate-400">
-                          {emp.email}
-                        </p>
-                      </td>
-                      <td className="py-3 pr-4 text-slate-700 dark:text-slate-300">
-                        {emp.jobTitle} &middot; {emp.department}
-                      </td>
-                      <td className="py-3 pr-4 text-slate-700 dark:text-slate-300">
-                        {emp.workMode}
-                      </td>
-                      <td className="py-3">
-                        <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
-                          {emp.status || "Active"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {filteredEmployees.map((emp) => {
+                    const empName = `${emp.firstName} ${emp.lastName}`.trim();
+                    return (
+                      <tr key={emp.id}>
+                        <td className="py-3 pr-4 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                          {emp.employeeCode}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {empName}
+                          </p>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {emp.email}
+                          </p>
+                        </td>
+                        <td className="py-3 pr-4 text-slate-700 dark:text-slate-300">
+                          {emp.jobTitle} &middot; {emp.department}
+                        </td>
+                        <td className="py-3 pr-4 text-slate-700 dark:text-slate-300">
+                          {emp.workMode}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <span className="inline-flex rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
+                            {emp.status || "Active"}
+                          </span>
+                        </td>
+                        {isAdmin ? (
+                          <td className="py-3 text-right">
+                            <div className="inline-flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedId(emp.id);
+                                  setActiveTab("overview");
+                                }}
+                                className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400 dark:hover:bg-indigo-950/40"
+                              >
+                                View Form
+                              </button>
+                              {onDeleteEmployee ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onDeleteEmployee(emp.id, empName)
+                                  }
+                                  disabled={deletingId === emp.id}
+                                  className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                                >
+                                  {deletingId === emp.id
+                                    ? "Removing..."
+                                    : "Delete"}
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -548,14 +619,16 @@ export default function DashboardShell({
           </section>
         )}
 
-        {activeTab === "leave" && <LeaveWfhModule employee={employee} />}
+        {activeTab === "leave" && <LeaveWfhModule employee={activeEmployee} />}
         {activeTab === "attendance" && (
-          <AttendanceShiftsModule employee={employee} />
+          <AttendanceShiftsModule employee={activeEmployee} />
         )}
-        {activeTab === "payroll" && <PayrollTaxModule employee={employee} />}
+        {activeTab === "payroll" && (
+          <PayrollTaxModule employee={activeEmployee} />
+        )}
         {activeTab === "travel" && <TravelExpensesModule />}
         {activeTab === "performance" && (
-          <PerformanceOkrsModule employee={employee} />
+          <PerformanceOkrsModule employee={activeEmployee} />
         )}
         {activeTab === "lms" && <LmsComplianceModule />}
         {activeTab === "rewards" && (
