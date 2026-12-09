@@ -467,35 +467,42 @@ export function validateEmployeeInput(raw) {
   }
 
   if (!data.department) {
-    errors.department = "Please select a department.";
-  } else if (!DEPARTMENTS.includes(data.department)) {
+    data.department = "Pending Assignment";
+  } else if (
+    data.department !== "Pending Assignment" &&
+    !DEPARTMENTS.includes(data.department)
+  ) {
     errors.department = "Selected department is not valid.";
   }
 
   if (!data.jobTitle) {
-    errors.jobTitle = "Job title is required.";
+    data.jobTitle = "Pending Assignment";
   } else if (data.jobTitle.length < 2 || data.jobTitle.length > 100) {
     errors.jobTitle = "Job title must be between 2 and 100 characters.";
   }
 
   if (!data.employmentType) {
-    errors.employmentType = "Please select an employment type.";
+    data.employmentType = "Full-time";
   } else if (!EMPLOYMENT_TYPES.includes(data.employmentType)) {
     errors.employmentType = "Selected employment type is not valid.";
   }
 
   if (!data.workMode) {
-    errors.workMode = "Please select a work mode.";
+    data.workMode = "Onsite";
   } else if (!WORK_MODES.includes(data.workMode)) {
     errors.workMode = "Selected work mode is not valid.";
   }
 
   if (!EMPLOYEE_STATUSES.includes(data.status)) {
-    errors.status = "Selected status is not valid.";
+    data.status = "Active";
   }
 
   if (!data.startDate) {
-    errors.startDate = "Start date is required.";
+    const now = new Date();
+    const dd = String(now.getDate()).padStart(2, "0");
+    const mm = String(now.getMonth() + 1).padStart(2, "0");
+    const yyyy = now.getFullYear();
+    data.startDate = `${dd}/${mm}/${yyyy}`;
   } else {
     const parsedStart = parseDateParts(data.startDate);
     if (!parsedStart) {

@@ -59,6 +59,12 @@ export function toPlainRequest(doc) {
       doc.metadata && typeof doc.metadata === "object" ? doc.metadata : {},
     status: doc.status || "Pending",
     adminNote: doc.adminNote || "",
+    decidedBy: doc.decidedBy || "",
+    decidedAt:
+      doc.decidedAt instanceof Date
+        ? doc.decidedAt.toISOString()
+        : doc.decidedAt || null,
+    auditTrail: Array.isArray(doc.auditTrail) ? doc.auditTrail : [],
     createdAt:
       doc.createdAt instanceof Date
         ? doc.createdAt.toISOString()
@@ -163,6 +169,17 @@ export async function createEmployeeRequest(rawInput) {
         : {},
     status: defaultStatus,
     adminNote: "",
+    decidedBy: "",
+    decidedAt: null,
+    auditTrail: [
+      {
+        action: "Submitted",
+        status: defaultStatus,
+        actorEmail: employeeEmail,
+        comment: rawInput?.reason ? String(rawInput.reason).trim() : "",
+        timestamp: now.toISOString(),
+      },
+    ],
     createdAt: now,
     updatedAt: now,
   };
@@ -177,7 +194,12 @@ export async function createEmployeeRequest(rawInput) {
   };
 }
 
-export async function updateEmployeeRequestStatus(id, rawStatus, adminNote) {
+export async function updateEmployeeRequestStatus(
+  id,
+  rawStatus,
+  adminNote,
+  actorEmail = "admin"
+) {
   if (!id || typeof id !== "string" || !ObjectId.isValid(id)) {
     return { ok: false, status: 400, message: "Invalid request ID." };
   }
@@ -188,17 +210,32 @@ export async function updateEmployeeRequestStatus(id, rawStatus, adminNote) {
 
   try {
     const col = await getRequestsCollection();
+    const now = new Date();
+    const trimmedNote = typeof adminNote === "string" ? adminNote.trim() : "";
     const updateFields = {
       status,
-      updatedAt: new Date(),
+      decidedBy: actorEmail,
+      decidedAt: now,
+      updatedAt: now,
     };
     if (typeof adminNote === "string") {
-      updateFields.adminNote = adminNote.trim();
+      updateFields.adminNote = trimmedNote;
     }
+
+    const auditEntry = {
+      action: status,
+      status,
+      actorEmail,
+      comment: trimmedNote,
+      timestamp: now.toISOString(),
+    };
 
     const updated = await col.findOneAndUpdate(
       { _id: new ObjectId(id) },
-      { $set: updateFields },
+      {
+        $set: updateFields,
+        $push: { auditTrail: auditEntry },
+      },
       { returnDocument: "after" }
     );
 
@@ -214,4 +251,43 @@ export async function updateEmployeeRequestStatus(id, rawStatus, adminNote) {
   } catch {
     return { ok: false, status: 500, message: "Unable to update request." };
   }
+}
+
+export async function bulkUpdateEmployeeRequests(
+  ids,
+  rawStatus,
+  adminNote,
+  actorEmail = "admin"
+) {
+  if (!Array.isArray(ids) || ids.length === 0) {
+    return { ok: false, status: 400, message: "No request IDs provided." };
+  }
+  const validIds = ids.filter((id) => typeof id === "string" && ObjectId.isValid(id));
+  if (validIds.length === 0) {
+    return { ok: false, status: 400, message: "No valid request IDs provided." };
+  }
+  const status = typeof rawStatus === "string" ? rawStatus.trim() : "";
+  if (!VALID_REQUEST_STATUSES.includes(status)) {
+    return { ok: false, status: 400, message: "Invalid request status." };
+  }
+
+  const results = [];
+  for (const id of validIds) {
+    const res = await updateEmployeeRequestStatus(
+      id,
+      status,
+      adminNote,
+      actorEmail
+    );
+    if (res.ok && res.request) {
+      results.push(res.request);
+    }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    updatedCount: results.length,
+    requests: results,
+  };
 }

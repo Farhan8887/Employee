@@ -74,6 +74,10 @@ export function LeaveWfhModule({ employee }) {
   const [compOffFromDate, setCompOffFromDate] = useState("");
   const [compOffToDate, setCompOffToDate] = useState("");
   const [compOffReason, setCompOffReason] = useState("");
+  const [portalBalances, setPortalBalances] = useState([]);
+  const [portalLedger, setPortalLedger] = useState([]);
+  const [portalPolicyName, setPortalPolicyName] = useState("");
+  const [previewInfo, setPreviewInfo] = useState(null);
   const [requests, setRequests] = useState([
     {
       id: "demo-leave-1",
@@ -86,6 +90,15 @@ export function LeaveWfhModule({ employee }) {
 
   useEffect(() => {
     let active = true;
+    fetch("/api/leave/portal", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        if (Array.isArray(data.balances)) setPortalBalances(data.balances);
+        if (Array.isArray(data.ledger)) setPortalLedger(data.ledger);
+        if (data.policy?.name) setPortalPolicyName(data.policy.name);
+      })
+      .catch(() => {});
     fetchSavedRequests("leave").then((saved) => {
       if (!active || saved.length === 0) return;
       setRequests(
@@ -204,12 +217,90 @@ export function LeaveWfhModule({ employee }) {
   return (
     <div className="space-y-6">
       <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
-          Leave &amp; WFH
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          Manage leave balances, work-from-home requests, and approvals.
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Leave &amp; WFH
+            </h1>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              {portalPolicyName
+                ? `Active Policy: ${portalPolicyName}`
+                : "Manage leave balances, work-from-home requests, and approvals."}
+            </p>
+          </div>
+          {fromDate ? (
+            <button
+              type="button"
+              onClick={async () => {
+                const codeMap = {
+                  "Casual Leave": "CL",
+                  "Sick Leave": "SL",
+                  "Earned Leave": "EL",
+                  "Comp-Off": "CO",
+                  "Loss of Pay": "LOP",
+                };
+                const res = await fetch("/api/leave/portal", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    action: "preview",
+                    leaveTypeCode: codeMap[leaveType] || "CL",
+                    fromDate,
+                    toDate: toDate || fromDate,
+                  }),
+                });
+                const data = await res.json();
+                setPreviewInfo(data);
+              }}
+              className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/60 dark:bg-indigo-950/50 dark:text-indigo-300"
+            >
+              Preview Working Days
+            </button>
+          ) : null}
+        </div>
+
+        {previewInfo ? (
+          <div
+            className={`mt-3 rounded-xl border px-4 py-2.5 text-xs ${
+              previewInfo.valid
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
+                : "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300"
+            }`}
+          >
+            <strong>Working Days: {previewInfo.days}</strong>
+            {previewInfo.weeklyOffsHit > 0
+              ? ` · ${previewInfo.weeklyOffsHit} weekly off(s) excluded`
+              : ""}
+            {previewInfo.holidaysHit?.length
+              ? ` · Holidays: ${previewInfo.holidaysHit.join(", ")}`
+              : ""}
+            {!previewInfo.valid && previewInfo.errors?.length
+              ? ` — ${previewInfo.errors.join(" ")}`
+              : ""}
+          </div>
+        ) : null}
+
+        {portalBalances.length > 0 ? (
+          <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {portalBalances.map((b) => (
+              <div
+                key={b.leaveTypeCode}
+                className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950"
+              >
+                <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  {b.leaveTypeName} ({b.leaveTypeCode})
+                </p>
+                <p className="mt-1 text-lg font-bold text-emerald-600 dark:text-emerald-400">
+                  {b.available} {b.unit} available
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Entitled: {b.entitlement} · Accrued: {b.accrued} · CF:{" "}
+                  {b.carriedForward} · Used: {b.used} · Pending: {b.pending}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : null}
 
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <StatCard label="Casual Leave" value="8 / 12 days" />

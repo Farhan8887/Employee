@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { createEmployeeNotification } from "@/lib/notifications";
 import { updateEmployeeRequestStatus } from "@/lib/requests";
 
 export async function PATCH(request, context) {
@@ -27,7 +28,8 @@ export async function PATCH(request, context) {
   const result = await updateEmployeeRequestStatus(
     id,
     payload?.status,
-    payload?.adminNote
+    payload?.adminNote,
+    admin.email
   );
 
   if (!result.ok) {
@@ -36,6 +38,16 @@ export async function PATCH(request, context) {
       { status: result.status }
     );
   }
+
+  await createEmployeeNotification({
+    employeeEmail: result.request.employeeEmail,
+    requestId: result.request.id,
+    title: `${result.request.requestType} ${result.request.status}`,
+    message: result.request.adminNote
+      ? `Admin (${admin.email}) marked your ${result.request.requestType} as ${result.request.status}: "${result.request.adminNote}"`
+      : `Admin (${admin.email}) marked your ${result.request.requestType} as ${result.request.status}.`,
+    status: result.request.status,
+  });
 
   return NextResponse.json({
     message: "Request status updated.",

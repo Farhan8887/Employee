@@ -4,20 +4,33 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import PasswordInput from "./PasswordInput";
+import AdminLeaveManagement from "./AdminLeaveManagement";
 import { useToast } from "./ToastProvider";
-import { formatDateToDDMMYYYY } from "@/lib/validation";
+import {
+  DEPARTMENTS,
+  EMPLOYEE_STATUSES,
+  EMPLOYMENT_TYPES,
+  WORK_MODES,
+  formatDateToDDMMYYYY,
+} from "@/lib/validation";
 
 const INPUT_CLASS =
   "w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500";
 
 const ADMIN_TABS = [
-  { id: "overview", label: "Admin Overview" },
-  { id: "employees", label: "Employees & Registered" },
+  { id: "overview", label: "Command Overview" },
+  { id: "employees", label: "Employees & CRUD" },
   { id: "all_requests", label: "All Requests" },
-  { id: "leaves", label: "Leave, WFH & Comp-Off" },
-  { id: "attendance", label: "Attendance & Regularizations" },
-  { id: "expenses", label: "Expense & Travel" },
-  { id: "helpdesk", label: "Helpdesk Queue" },
+  { id: "leaves", label: "Leave & WFH" },
+  { id: "attendance", label: "Attendance & Shifts" },
+  { id: "payroll", label: "Payroll & Tax" },
+  { id: "bank", label: "Bank & Dependents" },
+  { id: "expenses", label: "Travel & Expenses" },
+  { id: "performance", label: "Performance & OKRs" },
+  { id: "lms", label: "LMS & Compliance" },
+  { id: "rewards", label: "Rewards & Pulse" },
+  { id: "orgchart", label: "Org Chart" },
+  { id: "helpdesk", label: "HR / IT / Finance Desk" },
 ];
 
 function StatusBadge({ status }) {
@@ -155,8 +168,23 @@ export default function AdminPortalView({
   const [activeTab, setActiveTab] = useState("overview");
   const [employeeSubTab, setEmployeeSubTab] = useState("forms"); // "forms" | "registered"
   const [leaveFilter, setLeaveFilter] = useState("All");
+  const [leaveSubTab, setLeaveSubTab] = useState("requests"); // requests | config
   const [expenseFilter, setExpenseFilter] = useState("All");
   const [allRequestsFilter, setAllRequestsFilter] = useState("all");
+  const [reqEmployeeFilter, setReqEmployeeFilter] = useState("");
+  const [reqDeptFilter, setReqDeptFilter] = useState("");
+  const [reqDateFilter, setReqDateFilter] = useState("");
+  const [reqStatusFilter, setReqStatusFilter] = useState("all");
+  const [reqSearch, setReqSearch] = useState("");
+  const [reqSort, setReqSort] = useState("newest");
+  const [reqPage, setReqPage] = useState(1);
+  const [requestsError, setRequestsError] = useState("");
+  const [selectedRequestIds, setSelectedRequestIds] = useState([]);
+  const [bulkConfirmOpen, setBulkConfirmOpen] = useState(false);
+  const [bulkComment, setBulkComment] = useState("");
+  const [isBulkSubmitting, setIsBulkSubmitting] = useState(false);
+  const [detailRequest, setDetailRequest] = useState(null);
+  const [detailComment, setDetailComment] = useState("");
 
   const [employees, setEmployees] = useState(initialEmployees);
   const [registeredUsers] = useState(initialRegisteredUsers);
@@ -165,7 +193,71 @@ export default function AdminPortalView({
   const [updatingRequestId, setUpdatingRequestId] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedEmployee, setSelectedEmployee] = useState(null);
+  const [roleForm, setRoleForm] = useState({
+    employeeCode: "",
+    department: "",
+    jobTitle: "",
+    employmentType: "Full-time",
+    workMode: "Onsite",
+    startDate: "",
+    status: "Active",
+  });
+  const [isSavingRole, setIsSavingRole] = useState(false);
   const [deletingId, setDeletingId] = useState("");
+
+  function openEmployeeForm(emp) {
+    setSelectedEmployee(emp);
+    setRoleForm({
+      employeeCode: emp.employeeCode || "",
+      department: emp.department || "Pending Assignment",
+      jobTitle: emp.jobTitle || "",
+      employmentType: emp.employmentType || "Full-time",
+      workMode: emp.workMode || "Onsite",
+      startDate: formatDateToDDMMYYYY(emp.startDate) || "",
+      status: emp.status || "Active",
+    });
+  }
+
+  async function handleSaveRoleDetails(e) {
+    e.preventDefault();
+    if (!selectedEmployee) return;
+    setIsSavingRole(true);
+    try {
+      const res = await fetch(
+        `/api/employees/${encodeURIComponent(selectedEmployee.id)}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(roleForm),
+        }
+      );
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          message: data?.message || "Unable to save role details.",
+        });
+        return;
+      }
+      setEmployees((prev) =>
+        prev.map((emp) =>
+          emp.id === selectedEmployee.id ? data.employee : emp
+        )
+      );
+      setSelectedEmployee(data.employee);
+      showToast({
+        type: "success",
+        message: "Role & employment details saved.",
+      });
+    } catch {
+      showToast({
+        type: "error",
+        message: "Network error while saving role details.",
+      });
+    } finally {
+      setIsSavingRole(false);
+    }
+  }
 
   useEffect(() => {
     if (!admin) return;
@@ -257,9 +349,77 @@ export default function AdminPortalView({
   );
 
   const filteredAllRequests = useMemo(() => {
-    if (allRequestsFilter === "all") return requests;
-    return requests.filter((r) => r.category === allRequestsFilter);
-  }, [requests, allRequestsFilter]);
+    const q = reqSearch.trim().toLowerCase();
+    const list = requests.filter((r) => {
+      if (allRequestsFilter !== "all" && r.category !== allRequestsFilter) {
+        return false;
+      }
+      if (reqEmployeeFilter && r.employeeEmail !== reqEmployeeFilter) {
+        return false;
+      }
+      if (reqDeptFilter && (r.department || "") !== reqDeptFilter) {
+        return false;
+      }
+      if (reqStatusFilter !== "all" && r.status !== reqStatusFilter) {
+        return false;
+      }
+      if (reqDateFilter) {
+        const created = r.createdAt ? r.createdAt.slice(0, 10) : "";
+        if (created !== reqDateFilter) return false;
+      }
+      if (q) {
+        const hay = `${r.employeeName} ${r.employeeCode} ${r.employeeEmail} ${r.department} ${r.requestType} ${r.title} ${r.reason}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const sorted = [...list];
+    if (reqSort === "oldest") {
+      sorted.sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+    } else if (reqSort === "employee") {
+      sorted.sort((a, b) =>
+        (a.employeeName || "").localeCompare(b.employeeName || "")
+      );
+    } else if (reqSort === "status") {
+      sorted.sort((a, b) => (a.status || "").localeCompare(b.status || ""));
+    } else {
+      sorted.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
+    }
+    return sorted;
+  }, [
+    requests,
+    allRequestsFilter,
+    reqEmployeeFilter,
+    reqDeptFilter,
+    reqStatusFilter,
+    reqDateFilter,
+    reqSearch,
+    reqSort,
+  ]);
+
+  const REQ_PAGE_SIZE = 8;
+  const reqTotalPages = Math.max(
+    1,
+    Math.ceil(filteredAllRequests.length / REQ_PAGE_SIZE)
+  );
+  const safeReqPage = Math.min(reqPage, reqTotalPages);
+  const paginatedRequests = useMemo(() => {
+    const start = (safeReqPage - 1) * REQ_PAGE_SIZE;
+    return filteredAllRequests.slice(start, start + REQ_PAGE_SIZE);
+  }, [filteredAllRequests, safeReqPage]);
+
+  const eligibleBulkIds = useMemo(() => {
+    return paginatedRequests
+      .filter(
+        (r) =>
+          r.category !== "helpdesk" &&
+          (r.status === "Pending" ||
+            r.status === "Pending Approval" ||
+            r.status === "Policy Passed")
+      )
+      .map((r) => r.id);
+  }, [paginatedRequests]);
 
   const pendingLeavesCount = leaveRequests.filter(
     (l) => l.status === "Pending"
@@ -282,25 +442,34 @@ export default function AdminPortalView({
 
   async function refreshRequests() {
     setIsRefreshingRequests(true);
+    setRequestsError("");
     try {
       const res = await fetch("/api/requests", { cache: "no-store" });
-      if (!res.ok) return;
+      if (!res.ok) {
+        setRequestsError("Failed to load employee requests from server.");
+        return;
+      }
       const data = await res.json();
       if (Array.isArray(data?.requests)) {
         setRequests(data.requests);
       }
+    } catch {
+      setRequestsError("Network error while loading requests.");
     } finally {
       setIsRefreshingRequests(false);
     }
   }
 
-  async function handleUpdateRequestStatus(id, nextStatus) {
+  async function handleUpdateRequestStatus(id, nextStatus, adminNote) {
     setUpdatingRequestId(id);
     try {
       const res = await fetch(`/api/requests/${encodeURIComponent(id)}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: nextStatus }),
+        body: JSON.stringify({
+          status: nextStatus,
+          ...(typeof adminNote === "string" ? { adminNote } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -313,9 +482,12 @@ export default function AdminPortalView({
       setRequests((prev) =>
         prev.map((item) => (item.id === id ? data.request : item))
       );
+      if (detailRequest?.id === id) {
+        setDetailRequest(data.request);
+      }
       showToast({
         type: nextStatus === "Rejected" ? "info" : "success",
-        message: `Request marked as ${nextStatus}.`,
+        message: `Request marked as ${nextStatus}. Employee notified.`,
       });
     } catch {
       showToast({
@@ -324,6 +496,50 @@ export default function AdminPortalView({
       });
     } finally {
       setUpdatingRequestId("");
+    }
+  }
+
+  async function handleBulkApprove() {
+    if (selectedRequestIds.length === 0) return;
+    setIsBulkSubmitting(true);
+    try {
+      const res = await fetch("/api/requests/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ids: selectedRequestIds,
+          status: "Approved",
+          adminNote: bulkComment.trim() || "Bulk approved by Admin",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          message: data?.message || "Bulk approval failed.",
+        });
+        return;
+      }
+      const updatedMap = new Map(
+        (data.requests || []).map((r) => [r.id, r])
+      );
+      setRequests((prev) =>
+        prev.map((item) => updatedMap.get(item.id) || item)
+      );
+      setSelectedRequestIds([]);
+      setBulkConfirmOpen(false);
+      setBulkComment("");
+      showToast({
+        type: "success",
+        message: `${data.updatedCount} request(s) approved & employees notified.`,
+      });
+    } catch {
+      showToast({
+        type: "error",
+        message: "Network error during bulk approval.",
+      });
+    } finally {
+      setIsBulkSubmitting(false);
     }
   }
 
@@ -359,7 +575,7 @@ export default function AdminPortalView({
         title: "Admin Portal",
         message: "Signed in with Full Organization Access.",
       });
-      router.refresh();
+      window.location.assign("/admin");
     } catch {
       const msg = "Network error while signing in.";
       setError(msg);
@@ -662,11 +878,11 @@ export default function AdminPortalView({
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <h2 className="text-base font-bold text-slate-900 dark:text-white">
-                      Pending Approvals &amp; Action Queue
+                      All Employee Requests ({requests.length})
                     </h2>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Leave, WFH, Comp-Off, Regularization, Expense, Travel &amp;
-                      Helpdesk
+                      Leave, WFH, Comp-Off, Travel, Expense Claims,
+                      Regularizations &amp; Helpdesk Messages
                     </p>
                   </div>
                   <button
@@ -674,22 +890,48 @@ export default function AdminPortalView({
                     onClick={() => setActiveTab("all_requests")}
                     className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
                   >
-                    View All &rarr;
+                    Open Full Queue &rarr;
                   </button>
                 </div>
 
-                <div className="mt-4 space-y-2.5">
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {[
+                    { id: "all", label: `All (${requests.length})` },
+                    { id: "leave", label: "Leave / WFH / Comp-Off" },
+                    { id: "travel", label: "Travel" },
+                    { id: "expense", label: "Expenses" },
+                    { id: "attendance", label: "Regularizations" },
+                    { id: "helpdesk", label: "Helpdesk / Messages" },
+                  ].map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => setAllRequestsFilter(pill.id)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                        allRequestsFilter === pill.id
+                          ? "bg-indigo-600 text-white"
+                          : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-4 max-h-96 space-y-2.5 overflow-y-auto pr-1">
                   {requests
                     .filter(
                       (r) =>
-                        r.status === "Pending" ||
-                        r.status === "Pending Approval" ||
-                        r.status === "Open" ||
-                        r.status === "Policy Passed"
+                        allRequestsFilter === "all" ||
+                        r.category === allRequestsFilter
                     )
-                    .slice(0, 5)
                     .map((item) => {
                       const isHelpdesk = item.category === "helpdesk";
+                      const isPending =
+                        item.status === "Pending" ||
+                        item.status === "Pending Approval" ||
+                        item.status === "Open" ||
+                        item.status === "Policy Passed";
                       const busy = updatingRequestId === item.id;
                       return (
                         <div
@@ -706,40 +948,62 @@ export default function AdminPortalView({
                               {item.dateRange ? ` · ${item.dateRange}` : ""}
                             </p>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusBadge status={item.status} />
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleUpdateRequestStatus(
-                                  item.id,
-                                  isHelpdesk ? "Resolved" : "Approved"
-                                )
-                              }
-                              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                              onClick={() => {
+                                setDetailRequest(item);
+                                setDetailComment(item.adminNote || "");
+                              }}
+                              className="rounded-lg border border-indigo-200 px-2 py-1 text-[11px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
                             >
-                              {isHelpdesk ? "Resolve" : "Approve"}
+                              Review
                             </button>
-                            {!isHelpdesk && (
-                              <button
-                                type="button"
-                                disabled={busy}
-                                onClick={() =>
-                                  handleUpdateRequestStatus(item.id, "Rejected")
-                                }
-                                className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
-                              >
-                                Reject
-                              </button>
-                            )}
+                            {isPending ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    handleUpdateRequestStatus(
+                                      item.id,
+                                      isHelpdesk ? "Resolved" : "Approved"
+                                    )
+                                  }
+                                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                                >
+                                  {isHelpdesk ? "Resolve" : "Approve"}
+                                </button>
+                                {!isHelpdesk && (
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      handleUpdateRequestStatus(
+                                        item.id,
+                                        "Rejected"
+                                      )
+                                    }
+                                    className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                                  >
+                                    Reject
+                                  </button>
+                                )}
+                              </>
+                            ) : null}
                           </div>
                         </div>
                       );
                     })}
 
-                  {totalPendingRequestsCount === 0 && (
+                  {requests.filter(
+                    (r) =>
+                      allRequestsFilter === "all" ||
+                      r.category === allRequestsFilter
+                  ).length === 0 && (
                     <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-                      All employee requests are caught up.
+                      No employee requests found for this filter.
                     </div>
                   )}
                 </div>
@@ -941,7 +1205,7 @@ export default function AdminPortalView({
                               <div className="inline-flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => setSelectedEmployee(emp)}
+                                  onClick={() => openEmployeeForm(emp)}
                                   className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
                                 >
                                   View Form
@@ -1029,7 +1293,7 @@ export default function AdminPortalView({
                                   type="button"
                                   onClick={() => {
                                     setEmployeeSubTab("forms");
-                                    setSelectedEmployee(matchingEmp);
+                                    openEmployeeForm(matchingEmp);
                                   }}
                                   className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
                                 >
@@ -1114,6 +1378,166 @@ export default function AdminPortalView({
                     </strong>
                   </div>
                 </div>
+
+                {/* Admin: Assign Role & Employment Details */}
+                <form
+                  onSubmit={handleSaveRoleDetails}
+                  className="mt-5 border-t border-slate-200 pt-4 dark:border-slate-800"
+                >
+                  <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                    Admin: Assign Role &amp; Employment Details
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Employee Code
+                      </label>
+                      <input
+                        type="text"
+                        value={roleForm.employeeCode}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            employeeCode: e.target.value,
+                          }))
+                        }
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Department
+                      </label>
+                      <select
+                        value={roleForm.department}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            department: e.target.value,
+                          }))
+                        }
+                        className={INPUT_CLASS}
+                      >
+                        <option value="Pending Assignment">
+                          Pending Assignment
+                        </option>
+                        {DEPARTMENTS.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Job Title
+                      </label>
+                      <input
+                        type="text"
+                        value={roleForm.jobTitle}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            jobTitle: e.target.value,
+                          }))
+                        }
+                        placeholder="e.g. Software Engineer"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Employment Type
+                      </label>
+                      <select
+                        value={roleForm.employmentType}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            employmentType: e.target.value,
+                          }))
+                        }
+                        className={INPUT_CLASS}
+                      >
+                        {EMPLOYMENT_TYPES.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Work Mode
+                      </label>
+                      <select
+                        value={roleForm.workMode}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            workMode: e.target.value,
+                          }))
+                        }
+                        className={INPUT_CLASS}
+                      >
+                        {WORK_MODES.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Start Date (DD/MM/YYYY)
+                      </label>
+                      <input
+                        type="text"
+                        value={roleForm.startDate}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            startDate: e.target.value,
+                          }))
+                        }
+                        placeholder="DD/MM/YYYY"
+                        className={INPUT_CLASS}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                        Status
+                      </label>
+                      <select
+                        value={roleForm.status}
+                        onChange={(e) =>
+                          setRoleForm((prev) => ({
+                            ...prev,
+                            status: e.target.value,
+                          }))
+                        }
+                        className={INPUT_CLASS}
+                      >
+                        {EMPLOYEE_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={isSavingRole}
+                      className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700 disabled:opacity-60"
+                    >
+                      {isSavingRole
+                        ? "Saving..."
+                        : "Save Role & Employment Details"}
+                    </button>
+                  </div>
+                </form>
               </div>
             ) : null}
           </section>
@@ -1127,20 +1551,32 @@ export default function AdminPortalView({
                   All Employee Requests
                 </h2>
                 <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                  Unified queue of Leave, WFH, Comp-Off, Attendance
+                  Central queue for Leave, WFH, Comp-Off, Attendance
                   Regularization, Travel, Expense, and Helpdesk requests.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={refreshRequests}
-                disabled={isRefreshingRequests}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
-              >
-                {isRefreshingRequests ? "Refreshing..." : "Refresh Queue"}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {selectedRequestIds.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setBulkConfirmOpen(true)}
+                    className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
+                  >
+                    Bulk Approve ({selectedRequestIds.length})
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={refreshRequests}
+                  disabled={isRefreshingRequests}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                >
+                  {isRefreshingRequests ? "Refreshing..." : "Refresh Queue"}
+                </button>
+              </div>
             </div>
 
+            {/* Category Filter Pills */}
             <div className="mt-5 flex flex-wrap gap-2">
               {[
                 { id: "all", label: `All (${requests.length})` },
@@ -1153,7 +1589,10 @@ export default function AdminPortalView({
                 <button
                   key={pill.id}
                   type="button"
-                  onClick={() => setAllRequestsFilter(pill.id)}
+                  onClick={() => {
+                    setAllRequestsFilter(pill.id);
+                    setReqPage(1);
+                  }}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
                     allRequestsFilter === pill.id
                       ? "bg-indigo-600 text-white"
@@ -1165,20 +1604,145 @@ export default function AdminPortalView({
               ))}
             </div>
 
-            <div className="mt-6 space-y-3">
-              {filteredAllRequests.length === 0 ? (
+            {/* Search, Employee, Department, Date, Status, Sort */}
+            <div className="mt-4 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6">
+              <input
+                type="search"
+                value={reqSearch}
+                onChange={(e) => {
+                  setReqSearch(e.target.value);
+                  setReqPage(1);
+                }}
+                placeholder="Search name, ID, reason..."
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+              <select
+                value={reqEmployeeFilter}
+                onChange={(e) => {
+                  setReqEmployeeFilter(e.target.value);
+                  setReqPage(1);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="">All Employees</option>
+                {Array.from(
+                  new Map(
+                    requests.map((r) => [r.employeeEmail, r.employeeName])
+                  ).entries()
+                ).map(([em, name]) => (
+                  <option key={em} value={em}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={reqDeptFilter}
+                onChange={(e) => {
+                  setReqDeptFilter(e.target.value);
+                  setReqPage(1);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="">All Departments</option>
+                {Array.from(
+                  new Set(requests.map((r) => r.department).filter(Boolean))
+                ).map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="date"
+                value={reqDateFilter}
+                onChange={(e) => {
+                  setReqDateFilter(e.target.value);
+                  setReqPage(1);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+              <select
+                value={reqStatusFilter}
+                onChange={(e) => {
+                  setReqStatusFilter(e.target.value);
+                  setReqPage(1);
+                }}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="all">All Statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Pending Approval">Pending Approval</option>
+                <option value="Policy Passed">Policy Passed</option>
+                <option value="Approved">Approved</option>
+                <option value="Rejected">Rejected</option>
+                <option value="Open">Open</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+              <select
+                value={reqSort}
+                onChange={(e) => setReqSort(e.target.value)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              >
+                <option value="newest">Sort: Newest First</option>
+                <option value="oldest">Sort: Oldest First</option>
+                <option value="employee">Sort: Employee Name</option>
+                <option value="status">Sort: Status</option>
+              </select>
+            </div>
+
+            {eligibleBulkIds.length > 0 ? (
+              <div className="mt-3 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-400">
+                <label className="inline-flex cursor-pointer items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={
+                      eligibleBulkIds.length > 0 &&
+                      eligibleBulkIds.every((id) =>
+                        selectedRequestIds.includes(id)
+                      )
+                    }
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setSelectedRequestIds(eligibleBulkIds);
+                      } else {
+                        setSelectedRequestIds([]);
+                      }
+                    }}
+                    className="h-3.5 w-3.5 rounded border-slate-300"
+                  />
+                  Select all eligible on page ({eligibleBulkIds.length})
+                </label>
+              </div>
+            ) : null}
+
+            {requestsError ? (
+              <div className="mt-4 flex items-center justify-between rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                <span>{requestsError}</span>
+                <button
+                  type="button"
+                  onClick={refreshRequests}
+                  className="font-semibold underline"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : null}
+
+            <div className="mt-4 space-y-3">
+              {paginatedRequests.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
-                  No employee requests submitted yet. Requests submitted from
-                  the employee dashboard will appear here automatically.
+                  No matching employee requests found. Adjust your filters or
+                  wait for new submissions.
                 </div>
               ) : (
-                filteredAllRequests.map((item) => {
+                paginatedRequests.map((item) => {
                   const isHelpdesk = item.category === "helpdesk";
                   const isPending =
                     item.status === "Pending" ||
                     item.status === "Pending Approval" ||
                     item.status === "Open" ||
                     item.status === "Policy Passed";
+                  const eligibleForBulk = !isHelpdesk && isPending;
                   const busy = updatingRequestId === item.id;
 
                   return (
@@ -1186,46 +1750,78 @@ export default function AdminPortalView({
                       key={item.id}
                       className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm dark:border-slate-800 dark:bg-slate-950"
                     >
-                      <div className="space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                            {item.category}
-                          </span>
-                          <p className="font-semibold text-slate-900 dark:text-white">
-                            {item.employeeName}
-                            {item.employeeCode ? ` (${item.employeeCode})` : ""}{" "}
-                            &middot; {item.requestType}
-                          </p>
-                          {item.amount ? (
-                            <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                              ₹{item.amount}
+                      <div className="flex items-start gap-3">
+                        {eligibleForBulk ? (
+                          <input
+                            type="checkbox"
+                            checked={selectedRequestIds.includes(item.id)}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedRequestIds((prev) => [
+                                  ...prev,
+                                  item.id,
+                                ]);
+                              } else {
+                                setSelectedRequestIds((prev) =>
+                                  prev.filter((x) => x !== item.id)
+                                );
+                              }
+                            }}
+                            className="mt-1 h-4 w-4 rounded border-slate-300"
+                          />
+                        ) : (
+                          <span className="w-4" />
+                        )}
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                              {item.category}
                             </span>
-                          ) : null}
+                            <p className="font-semibold text-slate-900 dark:text-white">
+                              {item.employeeName}
+                              {item.employeeCode
+                                ? ` (${item.employeeCode})`
+                                : ""}{" "}
+                              &middot; {item.requestType}
+                            </p>
+                            {item.amount ? (
+                              <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                ₹{item.amount}
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            {item.title}
+                            {item.dateRange ? ` · ${item.dateRange}` : ""}
+                            {item.reason && item.reason !== item.title
+                              ? ` — ${item.reason}`
+                              : ""}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {item.employeeEmail}
+                            {item.department ? ` · ${item.department}` : ""}
+                            {item.createdAt
+                              ? ` · Submitted ${formatDateToDDMMYYYY(item.createdAt)}`
+                              : ""}
+                            {item.metadata?.receiptName
+                              ? ` · Attachment: ${item.metadata.receiptName}`
+                              : ""}
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          {item.title}
-                          {item.dateRange ? ` · ${item.dateRange}` : ""}
-                          {item.reason && item.reason !== item.title
-                            ? ` — ${item.reason}`
-                            : ""}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {item.employeeEmail}
-                          {item.department ? ` · ${item.department}` : ""}
-                          {item.metadata?.travelMode
-                            ? ` · Mode: ${item.metadata.travelMode}`
-                            : ""}
-                          {item.metadata?.receiptName
-                            ? ` · Receipt: ${item.metadata.receiptName}`
-                            : ""}
-                          {item.metadata?.policyCheck
-                            ? ` · ${item.metadata.policyCheck}`
-                            : ""}
-                        </p>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <StatusBadge status={item.status} />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDetailRequest(item);
+                            setDetailComment(item.adminNote || "");
+                          }}
+                          className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
+                        >
+                          Review
+                        </button>
                         {isHelpdesk ? (
                           item.status !== "Resolved" ? (
                             <button
@@ -1238,18 +1834,7 @@ export default function AdminPortalView({
                             >
                               Resolve
                             </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                handleUpdateRequestStatus(item.id, "Open")
-                              }
-                              className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
-                            >
-                              Reopen
-                            </button>
-                          )
+                          ) : null
                         ) : isPending ? (
                           <>
                             <button
@@ -1280,6 +1865,36 @@ export default function AdminPortalView({
                 })
               )}
             </div>
+
+            {/* Pagination */}
+            {filteredAllRequests.length > REQ_PAGE_SIZE ? (
+              <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs text-slate-600 dark:border-slate-800 dark:text-slate-400">
+                <span>
+                  Page {safeReqPage} of {reqTotalPages} ({filteredAllRequests.length}{" "}
+                  requests)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeReqPage <= 1}
+                    onClick={() => setReqPage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40 dark:border-slate-700"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeReqPage >= reqTotalPages}
+                    onClick={() =>
+                      setReqPage((p) => Math.min(reqTotalPages, p + 1))
+                    }
+                    className="rounded-lg border border-slate-200 px-3 py-1 font-semibold disabled:opacity-40 dark:border-slate-700"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </section>
         )}
 
@@ -1305,6 +1920,37 @@ export default function AdminPortalView({
               </button>
             </div>
 
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setLeaveSubTab("requests")}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  leaveSubTab === "requests"
+                    ? "bg-indigo-600 text-white"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                }`}
+              >
+                Leave, WFH &amp; Comp-Off Requests ({leaveRequests.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setLeaveSubTab("config")}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  leaveSubTab === "config"
+                    ? "bg-indigo-600 text-white"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                }`}
+              >
+                Leave Types, Policies, Holidays &amp; Workflows
+              </button>
+            </div>
+
+            {leaveSubTab === "config" ? (
+              <div className="mt-5">
+                <AdminLeaveManagement employees={employees} />
+              </div>
+            ) : (
+              <>
             <div className="mt-4 flex flex-wrap gap-2">
               {["All", "Leave", "Work From Home", "Comp-Off"].map((filter) => (
                 <button
@@ -1378,6 +2024,8 @@ export default function AdminPortalView({
                 ))
               )}
             </div>
+              </>
+            )}
           </section>
         )}
 
@@ -1653,7 +2301,423 @@ export default function AdminPortalView({
             </div>
           </section>
         )}
+
+        {activeTab === "payroll" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Payroll &amp; Tax Administration
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Organization-wide monthly payroll pool (`₹{employees.length * 88}k`) and payout readiness.
+            </p>
+            <div className="mt-6 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-3 pr-4">Employee</th>
+                    <th className="py-3 pr-4">Department</th>
+                    <th className="py-3 pr-4">Est. Monthly Pool</th>
+                    <th className="py-3">Payout Account</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {employees.map((emp) => (
+                    <tr key={emp.id}>
+                      <td className="py-3 pr-4 font-semibold text-slate-900 dark:text-white">
+                        {emp.firstName} {emp.lastName} ({emp.employeeCode})
+                      </td>
+                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
+                        {emp.department}
+                      </td>
+                      <td className="py-3 pr-4 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                        ₹88,000
+                      </td>
+                      <td className="py-3">
+                        <StatusBadge
+                          status={
+                            emp.bankAccountNumber ? "Linked" : "Missing Bank"
+                          }
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "bank" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Bank &amp; Dependents Directory
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Verify employee bank accounts, IFSC codes, and declared dependents.
+            </p>
+            <div className="mt-6 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    <th className="py-3 pr-4">Employee</th>
+                    <th className="py-3 pr-4">Bank &amp; Account</th>
+                    <th className="py-3 pr-4">IFSC</th>
+                    <th className="py-3">Dependents</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {employees.map((emp) => (
+                    <tr key={emp.id}>
+                      <td className="py-3 pr-4 font-semibold text-slate-900 dark:text-white">
+                        {emp.firstName} {emp.lastName}
+                      </td>
+                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
+                        {emp.bankName || "—"}{" "}
+                        {emp.bankAccountNumber
+                          ? `(${emp.bankAccountNumber})`
+                          : ""}
+                      </td>
+                      <td className="py-3 pr-4 font-mono text-xs text-slate-600 dark:text-slate-300">
+                        {emp.ifscCode || "—"}
+                      </td>
+                      <td className="py-3 text-xs text-slate-600 dark:text-slate-300">
+                        {emp.dependents?.length
+                          ? emp.dependents
+                              .map((d) => `${d.name} (${d.relation})`)
+                              .join(", ")
+                          : emp.dependentName || "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "performance" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Performance &amp; OKRs
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Organization-wide goal attainment and onboarding milestones across{" "}
+              {employees.length} employees.
+            </p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-3">
+              <AdminKpiCard
+                title="AVG OKR ATTAINMENT"
+                value="74%"
+                subtitle="Across active departments"
+                icon="okr"
+              />
+              <AdminKpiCard
+                title="ONBOARDED STAFF"
+                value={employees.length}
+                subtitle="With active role goals"
+                icon="employees"
+              />
+              <AdminKpiCard
+                title="DEPARTMENTS"
+                value={
+                  new Set(employees.map((e) => e.department).filter(Boolean))
+                    .size
+                }
+                subtitle="Tracked in OKR cycle"
+                icon="lms"
+              />
+            </div>
+          </section>
+        )}
+
+        {activeTab === "lms" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              LMS &amp; Compliance
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Mandatory workplace safety, POSH, and security compliance status.
+            </p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+              <AdminKpiCard
+                title="COMPLIANCE RATE"
+                value="50%"
+                subtitle="Mandatory onboarding courses"
+                icon="lms"
+              />
+              <AdminKpiCard
+                title="ACTIVE LEARNERS"
+                value={employees.length}
+                subtitle="Enrolled in compliance track"
+                icon="employees"
+              />
+            </div>
+          </section>
+        )}
+
+        {activeTab === "rewards" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Rewards &amp; Pulse
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Organization recognition and employee engagement pulse.
+            </p>
+            <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-5 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300">
+              Peer kudos and pulse check-ins are active for all {employees.length}{" "}
+              employees.
+            </div>
+          </section>
+        )}
+
+        {activeTab === "orgchart" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+              Organization Chart
+            </h2>
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              Live department hierarchy from MongoDB employee records.
+            </p>
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from(
+                new Set(
+                  employees.map((e) => e.department || "Pending Assignment")
+                )
+              ).map((dept) => {
+                const members = employees.filter(
+                  (e) => (e.department || "Pending Assignment") === dept
+                );
+                return (
+                  <div
+                    key={dept}
+                    className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950"
+                  >
+                    <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                      {dept} ({members.length})
+                    </p>
+                    <ul className="mt-3 space-y-1.5 text-xs">
+                      {members.map((m) => (
+                        <li
+                          key={m.id}
+                          className="flex items-center justify-between text-slate-700 dark:text-slate-300"
+                        >
+                          <span className="font-semibold">
+                            {m.firstName} {m.lastName}
+                          </span>
+                          <span className="text-slate-500">{m.jobTitle}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
       </div>
+
+      {/* Bulk Approve Confirmation Modal */}
+      {bulkConfirmOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+              Confirm Bulk Approval
+            </h3>
+            <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+              You are about to approve{" "}
+              <strong>{selectedRequestIds.length}</strong> selected request(s)
+              and notify the employees.
+            </p>
+            <textarea
+              rows={3}
+              value={bulkComment}
+              onChange={(e) => setBulkComment(e.target.value)}
+              placeholder="Optional admin comment..."
+              className="mt-4 w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBulkConfirmOpen(false)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isBulkSubmitting}
+                onClick={handleBulkApprove}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+              >
+                {isBulkSubmitting ? "Approving..." : "Confirm Approve All"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Request Detail & Audit Trail Modal */}
+      {detailRequest ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-xl dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                  {detailRequest.category} &middot; {detailRequest.requestType}
+                </span>
+                <h3 className="mt-2 text-lg font-bold text-slate-900 dark:text-white">
+                  {detailRequest.employeeName}
+                  {detailRequest.employeeCode
+                    ? ` (${detailRequest.employeeCode})`
+                    : ""}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {detailRequest.employeeEmail}
+                  {detailRequest.department
+                    ? ` · ${detailRequest.department}`
+                    : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailRequest(null)}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs dark:border-slate-800 dark:bg-slate-950">
+              <p>
+                <span className="text-slate-500">Title:</span>{" "}
+                <strong>{detailRequest.title}</strong>
+              </p>
+              {detailRequest.dateRange ? (
+                <p>
+                  <span className="text-slate-500">Dates:</span>{" "}
+                  <strong>{detailRequest.dateRange}</strong>
+                </p>
+              ) : null}
+              {detailRequest.amount ? (
+                <p>
+                  <span className="text-slate-500">Amount:</span>{" "}
+                  <strong>₹{detailRequest.amount}</strong>
+                </p>
+              ) : null}
+              {detailRequest.reason ? (
+                <p>
+                  <span className="text-slate-500">Reason / Details:</span>{" "}
+                  <strong>{detailRequest.reason}</strong>
+                </p>
+              ) : null}
+              <p>
+                <span className="text-slate-500">Current Status:</span>{" "}
+                <StatusBadge status={detailRequest.status} />
+              </p>
+            </div>
+
+            <div className="mt-4">
+              <label className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Admin Comment
+              </label>
+              <textarea
+                rows={2}
+                value={detailComment}
+                onChange={(e) => setDetailComment(e.target.value)}
+                placeholder="Add decision comment for audit trail & employee notification..."
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+              <div className="mt-3 flex flex-wrap gap-2">
+                {detailRequest.category === "helpdesk" ? (
+                  <button
+                    type="button"
+                    disabled={updatingRequestId === detailRequest.id}
+                    onClick={() =>
+                      handleUpdateRequestStatus(
+                        detailRequest.id,
+                        "Resolved",
+                        detailComment
+                      )
+                    }
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    Resolve Ticket
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={updatingRequestId === detailRequest.id}
+                      onClick={() =>
+                        handleUpdateRequestStatus(
+                          detailRequest.id,
+                          "Approved",
+                          detailComment
+                        )
+                      }
+                      className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingRequestId === detailRequest.id}
+                      onClick={() =>
+                        handleUpdateRequestStatus(
+                          detailRequest.id,
+                          "Rejected",
+                          detailComment
+                        )
+                      }
+                      className="rounded-xl border border-rose-200 px-4 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                    >
+                      Reject
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-5 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Audit Trail
+              </p>
+              <div className="mt-2 space-y-2">
+                {Array.isArray(detailRequest.auditTrail) &&
+                detailRequest.auditTrail.length > 0 ? (
+                  detailRequest.auditTrail.map((entry, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] dark:border-slate-800 dark:bg-slate-950"
+                    >
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {entry.action} by {entry.actorEmail}
+                      </p>
+                      {entry.comment ? (
+                        <p className="text-slate-600 dark:text-slate-300">
+                          &ldquo;{entry.comment}&rdquo;
+                        </p>
+                      ) : null}
+                      <p className="text-slate-400">
+                        {entry.timestamp
+                          ? new Date(entry.timestamp).toLocaleString()
+                          : ""}
+                      </p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-slate-400">
+                    Submitted on{" "}
+                    {detailRequest.createdAt
+                      ? new Date(detailRequest.createdAt).toLocaleString()
+                      : "—"}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

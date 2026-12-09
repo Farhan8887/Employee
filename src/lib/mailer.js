@@ -270,3 +270,73 @@ export async function sendOtpEmail({ toEmail, otp }) {
 
   return sendViaResend({ toEmail, content });
 }
+
+export async function sendRoleAssignmentEmail({
+  toEmail,
+  employeeName,
+  employeeCode,
+  department,
+  jobTitle,
+  employmentType,
+  workMode,
+  startDate,
+  status,
+}) {
+  const safeName = escapeHtml(employeeName || "Employee");
+  const safeCode = escapeHtml(employeeCode || "—");
+  const safeDept = escapeHtml(department || "—");
+  const safeRole = escapeHtml(jobTitle || "—");
+  const safeType = escapeHtml(employmentType || "—");
+  const safeMode = escapeHtml(workMode || "—");
+  const safeDate = escapeHtml(startDate || "—");
+  const safeStatus = escapeHtml(status || "Active");
+
+  const content = {
+    subject: `Your StaffPortal Role & Employment Details Have Been Assigned`,
+    text: [
+      `Hello ${employeeName || "Employee"},`,
+      ``,
+      `An administrator has assigned your role and employment details on StaffPortal:`,
+      `- Employee Code: ${employeeCode || "—"}`,
+      `- Department: ${department || "—"}`,
+      `- Job Title / Role: ${jobTitle || "—"}`,
+      `- Employment Type: ${employmentType || "—"}`,
+      `- Work Mode: ${workMode || "—"}`,
+      `- Joining Date: ${startDate || "—"}`,
+      `- Status: ${status || "Active"}`,
+      ``,
+      `You can sign in to StaffPortal to view your updated profile.`,
+    ].join("\n"),
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; color: #0f172a; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+        <p style="margin: 0 0 8px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: #4f46e5;">
+          StaffPortal &middot; Role Assignment
+        </p>
+        <h1 style="margin: 0 0 12px; font-size: 20px; font-weight: 700; color: #0f172a;">
+          Welcome aboard, ${safeName}
+        </h1>
+        <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.5; color: #475569;">
+          Your administrator has assigned your role and employment details:
+        </p>
+        <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px;">
+          <tr><td style="padding: 6px 0; color: #64748b;">Employee Code</td><td style="padding: 6px 0; font-weight: 600;">${safeCode}</td></tr>
+          <tr><td style="padding: 6px 0; color: #64748b;">Department</td><td style="padding: 6px 0; font-weight: 600;">${safeDept}</td></tr>
+          <tr><td style="padding: 6px 0; color: #64748b;">Job Title / Role</td><td style="padding: 6px 0; font-weight: 600;">${safeRole}</td></tr>
+          <tr><td style="padding: 6px 0; color: #64748b;">Employment Type</td><td style="padding: 6px 0; font-weight: 600;">${safeType}</td></tr>
+          <tr><td style="padding: 6px 0; color: #64748b;">Work Mode</td><td style="padding: 6px 0; font-weight: 600;">${safeMode}</td></tr>
+          <tr><td style="padding: 6px 0; color: #64748b;">Joining Date</td><td style="padding: 6px 0; font-weight: 600;">${safeDate}</td></tr>
+          <tr><td style="padding: 6px 0; color: #64748b;">Status</td><td style="padding: 6px 0; font-weight: 600;">${safeStatus}</td></tr>
+        </table>
+        <p style="margin: 0; font-size: 12px; color: #64748b;">
+          Sign in to StaffPortal to view your dashboard and leave policy.
+        </p>
+      </div>
+    `,
+  };
+
+  const smtpConfig = getSmtpConfig();
+  if (smtpConfig) {
+    return sendViaSmtp({ config: smtpConfig, toEmail, content });
+  }
+  return sendViaResend({ toEmail, content });
+}

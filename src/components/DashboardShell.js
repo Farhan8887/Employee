@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import CopyJwtButton from "./CopyJwtButton";
 import {
   AttendanceShiftsModule,
@@ -171,6 +171,35 @@ export default function DashboardShell({
   deletingId = "",
 }) {
   const [activeTab, setActiveTab] = useState("overview");
+  const [notifications, setNotifications] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/notifications", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.notifications)) {
+          setNotifications(data.notifications);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleDismissNotification(id) {
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, read: true } : n))
+    );
+    await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id }),
+    }).catch(() => {});
+  }
+
+  const unreadNotifications = notifications.filter((n) => !n.read);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedId, setSelectedId] = useState(
@@ -346,6 +375,33 @@ export default function DashboardShell({
                   <pre className="mt-3 overflow-x-auto rounded-xl border border-slate-200 bg-white p-3.5 font-mono text-xs break-all whitespace-pre-wrap text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-emerald-300">
                     {jwtToken}
                   </pre>
+                </div>
+              ) : null}
+
+              {unreadNotifications.length > 0 ? (
+                <div className="mt-4 space-y-2">
+                  {unreadNotifications.slice(0, 3).map((n) => (
+                    <div
+                      key={n.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-xs dark:border-indigo-900/60 dark:bg-indigo-950/40"
+                    >
+                      <div>
+                        <p className="font-bold text-indigo-900 dark:text-indigo-200">
+                          {n.title}
+                        </p>
+                        <p className="text-indigo-700 dark:text-indigo-300">
+                          {n.message}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleDismissNotification(n.id)}
+                        className="rounded-lg border border-indigo-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  ))}
                 </div>
               ) : null}
             </section>
