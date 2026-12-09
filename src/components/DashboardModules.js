@@ -19,6 +19,52 @@ function StatCard({ label, value, accent = "text-slate-900 dark:text-white" }) {
 const INPUT_CLASS =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100";
 
+function buildEmployeePayload(employee) {
+  if (!employee) return {};
+  return {
+    employeeId: employee.id || null,
+    employeeCode: employee.employeeCode || "",
+    employeeName:
+      `${employee.firstName || ""} ${employee.lastName || ""}`.trim() ||
+      employee.email ||
+      "Employee",
+    employeeEmail: employee.email || "",
+    department: employee.department || "",
+  };
+}
+
+async function fetchSavedRequests(category) {
+  try {
+    const query = category ? `?category=${encodeURIComponent(category)}` : "";
+    const res = await fetch(`/api/requests${query}`, { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.requests) ? data.requests : [];
+  } catch {
+    return [];
+  }
+}
+
+async function persistEmployeeRequest(payload) {
+  try {
+    const res = await fetch("/api/requests", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: data?.message || "Failed to save request to server.",
+      };
+    }
+    return { ok: true, request: data?.request || null };
+  } catch {
+    return { ok: false, message: "Network error while submitting request." };
+  }
+}
+
 export function LeaveWfhModule({ employee }) {
   const { showToast } = useToast();
   const [leaveType, setLeaveType] = useState("Work From Home");
@@ -30,7 +76,7 @@ export function LeaveWfhModule({ employee }) {
   const [compOffReason, setCompOffReason] = useState("");
   const [requests, setRequests] = useState([
     {
-      id: 1,
+      id: "demo-leave-1",
       type: "Work From Home",
       range: formatDateToDDMMYYYY(employee.startDate) || "03/12/2026",
       reason: "Onboarding setup",
@@ -38,7 +84,26 @@ export function LeaveWfhModule({ employee }) {
     },
   ]);
 
-  function handleSubmit(e) {
+  useEffect(() => {
+    let active = true;
+    fetchSavedRequests("leave").then((saved) => {
+      if (!active || saved.length === 0) return;
+      setRequests(
+        saved.map((r) => ({
+          id: r.id,
+          type: r.requestType,
+          range: r.dateRange || "—",
+          reason: r.reason || r.title,
+          status: r.status,
+        }))
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [employee?.email]);
+
+  async function handleSubmit(e) {
     e.preventDefault();
     if (!fromDate.trim() || !reason.trim()) {
       showToast({
@@ -50,15 +115,31 @@ export function LeaveWfhModule({ employee }) {
     const range = toDate.trim()
       ? `${fromDate.trim()} → ${toDate.trim()}`
       : fromDate.trim();
+    const trimmedReason = reason.trim();
+    const result = await persistEmployeeRequest({
+      ...buildEmployeePayload(employee),
+      category: "leave",
+      requestType: leaveType,
+      title: leaveType,
+      dateRange: range,
+      reason: trimmedReason,
+      status: "Pending",
+    });
+    if (!result.ok) {
+      showToast({ type: "error", message: result.message });
+      return;
+    }
+    const saved = result.request;
+
     setRequests((prev) => [
       {
-        id: Date.now(),
+        id: saved?.id || Date.now(),
         type: leaveType,
         range,
-        reason: reason.trim(),
-        status: "Pending",
+        reason: trimmedReason,
+        status: saved?.status || "Pending",
       },
-      ...prev,
+      ...prev.filter((item) => !String(item.id).startsWith("demo-")),
     ]);
     setFromDate("");
     setToDate("");
@@ -70,7 +151,7 @@ export function LeaveWfhModule({ employee }) {
     });
   }
 
-  function handleCompOffSubmit(e) {
+  async function handleCompOffSubmit(e) {
     e.preventDefault();
     if (
       !compOffFromDate.trim() ||
@@ -83,15 +164,32 @@ export function LeaveWfhModule({ employee }) {
       });
       return;
     }
+    const range = `${compOffFromDate.trim()} → ${compOffToDate.trim()}`;
+    const trimmedReason = compOffReason.trim();
+    const result = await persistEmployeeRequest({
+      ...buildEmployeePayload(employee),
+      category: "leave",
+      requestType: "Comp-Off",
+      title: "Comp-Off",
+      dateRange: range,
+      reason: trimmedReason,
+      status: "Pending",
+    });
+    if (!result.ok) {
+      showToast({ type: "error", message: result.message });
+      return;
+    }
+    const saved = result.request;
+
     setRequests((prev) => [
       {
-        id: Date.now(),
+        id: saved?.id || Date.now(),
         type: "Comp-Off",
-        range: `${compOffFromDate.trim()} → ${compOffToDate.trim()}`,
-        reason: compOffReason.trim(),
-        status: "Pending",
+        range,
+        reason: trimmedReason,
+        status: saved?.status || "Pending",
       },
-      ...prev,
+      ...prev.filter((item) => !String(item.id).startsWith("demo-")),
     ]);
     setCompOffFromDate("");
     setCompOffToDate("");
@@ -351,13 +449,32 @@ export function AttendanceShiftsModule({ employee }) {
   const [regReason, setRegReason] = useState("");
   const [regularizations, setRegularizations] = useState([
     {
-      id: 1,
+      id: "demo-reg-1",
       date: formatDateToDDMMYYYY(employee.startDate) || "03/12/2026",
       type: "Shift Sync",
       reason: "Initial shift onboarding sync",
       status: "Approved",
     },
   ]);
+
+  useEffect(() => {
+    let active = true;
+    fetchSavedRequests("attendance").then((saved) => {
+      if (!active || saved.length === 0) return;
+      setRegularizations(
+        saved.map((r) => ({
+          id: r.id,
+          date: r.dateRange || "—",
+          type: r.requestType,
+          reason: r.reason || r.title,
+          status: r.status,
+        }))
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [employee?.email]);
 
   // Shift schedule state
   const [selectedShift, setSelectedShift] = useState(
@@ -560,7 +677,7 @@ export function AttendanceShiftsModule({ employee }) {
     }
   }
 
-  function handleRegularizationSubmit(e) {
+  async function handleRegularizationSubmit(e) {
     e.preventDefault();
     if (!regDate.trim() || !regReason.trim()) {
       showToast({
@@ -569,22 +686,39 @@ export function AttendanceShiftsModule({ employee }) {
       });
       return;
     }
+    const trimmedDate = regDate.trim();
+    const trimmedReason = regReason.trim();
+    const result = await persistEmployeeRequest({
+      ...buildEmployeePayload(employee),
+      category: "attendance",
+      requestType: regType,
+      title: regType,
+      dateRange: trimmedDate,
+      reason: trimmedReason,
+      status: "Pending",
+    });
+    if (!result.ok) {
+      showToast({ type: "error", message: result.message });
+      return;
+    }
+    const saved = result.request;
+
     setRegularizations((prev) => [
       {
-        id: Date.now(),
-        date: regDate.trim(),
+        id: saved?.id || Date.now(),
+        date: trimmedDate,
         type: regType,
-        reason: regReason.trim(),
-        status: "Pending",
+        reason: trimmedReason,
+        status: saved?.status || "Pending",
       },
-      ...prev,
+      ...prev.filter((item) => !String(item.id).startsWith("demo-")),
     ]);
     setRegDate("");
     setRegReason("");
     showToast({
       type: "success",
       title: "Regularization Submitted",
-      message: `${regType} regularization for ${regDate.trim()} sent for approval.`,
+      message: `${regType} regularization for ${trimmedDate} sent for approval.`,
     });
   }
 
@@ -1174,7 +1308,7 @@ export function BankDependentsModule({ employee }) {
   );
 }
 
-export function TravelExpensesModule() {
+export function TravelExpensesModule({ employee }) {
   const { showToast } = useToast();
   const [subTab, setSubTab] = useState("requisitions"); // "claims" | "requisitions"
 
@@ -1214,7 +1348,46 @@ export function TravelExpensesModule() {
     },
   ]);
 
-  function handleAddClaim(e) {
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchSavedRequests("expense"),
+      fetchSavedRequests("travel"),
+    ]).then(([savedExpenses, savedTravel]) => {
+      if (!active) return;
+      if (savedExpenses.length > 0) {
+        setClaims(
+          savedExpenses.map((r, idx) => ({
+            id: `EXP-${100 + savedExpenses.length - idx}`,
+            category: r.requestType,
+            amount: r.amount || "0",
+            description: r.title,
+            receiptName: r.metadata?.receiptName || "No receipt attached",
+            policyCheck: r.metadata?.policyCheck || "Within Policy",
+            status: r.status,
+          }))
+        );
+      }
+      if (savedTravel.length > 0) {
+        setRequisitions(
+          savedTravel.map((r, idx) => ({
+            id: `TRV-${300 + savedTravel.length - idx}`,
+            destination: r.title,
+            dateRange: r.dateRange || "—",
+            mode: r.metadata?.travelMode || "Flight",
+            purpose: r.reason || "Business travel",
+            estCost: r.amount || "0",
+            status: r.status,
+          }))
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [employee?.email]);
+
+  async function handleAddClaim(e) {
     e.preventDefault();
     const numericAmount = Number(amount.replace(/,/g, "").trim());
     if (!amount.trim() || Number.isNaN(numericAmount) || numericAmount <= 0 || !description.trim()) {
@@ -1227,19 +1400,41 @@ export function TravelExpensesModule() {
 
     const policyCheck =
       numericAmount <= 5000 ? "Within Policy" : "Manager Approval Needed";
+    const formattedAmount = numericAmount.toLocaleString("en-IN");
+    const nextStatus =
+      numericAmount <= 5000 ? "Policy Passed" : "Pending Approval";
     const nextId = `EXP-${100 + claims.length + 1}`;
+
+    const result = await persistEmployeeRequest({
+      ...buildEmployeePayload(employee),
+      category: "expense",
+      requestType: category,
+      title: description.trim(),
+      amount: formattedAmount,
+      reason: description.trim(),
+      metadata: {
+        receiptName: receiptName || "No receipt attached",
+        policyCheck,
+      },
+      status: nextStatus,
+    });
+    if (!result.ok) {
+      showToast({ type: "error", message: result.message });
+      return;
+    }
+    const saved = result.request;
 
     setClaims((prev) => [
       {
         id: nextId,
         category,
-        amount: numericAmount.toLocaleString("en-IN"),
+        amount: formattedAmount,
         description: description.trim(),
         receiptName: receiptName || "No receipt attached",
         policyCheck,
-        status: numericAmount <= 5000 ? "Policy Passed" : "Pending Approval",
+        status: saved?.status || nextStatus,
       },
-      ...prev,
+      ...prev.filter((item) => item.id !== "EXP-101"),
     ]);
     setAmount("");
     setDescription("");
@@ -1251,7 +1446,7 @@ export function TravelExpensesModule() {
     });
   }
 
-  function handleAddRequisition(e) {
+  async function handleAddRequisition(e) {
     e.preventDefault();
     if (
       !destinationCity.trim() ||
@@ -1273,18 +1468,38 @@ export function TravelExpensesModule() {
     const costDisplay = Number.isNaN(formattedCost)
       ? estCost.trim()
       : formattedCost.toLocaleString("en-IN");
+    const dateRange = `${travelFromDate.trim()} – ${travelToDate.trim()}`;
+
+    const result = await persistEmployeeRequest({
+      ...buildEmployeePayload(employee),
+      category: "travel",
+      requestType: "Travel Requisition",
+      title: destinationCity.trim(),
+      dateRange,
+      amount: costDisplay,
+      reason: businessPurpose.trim(),
+      metadata: {
+        travelMode,
+      },
+      status: "Pending",
+    });
+    if (!result.ok) {
+      showToast({ type: "error", message: result.message });
+      return;
+    }
+    const saved = result.request;
 
     setRequisitions((prev) => [
       {
         id: nextId,
         destination: destinationCity.trim(),
-        dateRange: `${travelFromDate.trim()} – ${travelToDate.trim()}`,
+        dateRange,
         mode: travelMode,
         purpose: businessPurpose.trim(),
         estCost: costDisplay,
-        status: "Pending",
+        status: saved?.status || "Pending",
       },
-      ...prev,
+      ...prev.filter((item) => item.id !== "TRV-301"),
     ]);
     setDestinationCity("");
     setTravelFromDate("");
@@ -1761,7 +1976,7 @@ export function RewardsPulseModule({ allEmployees }) {
   );
 }
 
-export function SupportDeskModule() {
+export function SupportDeskModule({ employee }) {
   const { showToast } = useToast();
   const [desk, setDesk] = useState("IT Desk");
   const [subject, setSubject] = useState("");
@@ -1774,16 +1989,55 @@ export function SupportDeskModule() {
     },
   ]);
 
-  function handleCreateTicket(e) {
+  useEffect(() => {
+    let active = true;
+    fetchSavedRequests("helpdesk").then((saved) => {
+      if (!active || saved.length === 0) return;
+      setTickets(
+        saved.map((r, idx) => ({
+          id: `TKT-${100 + saved.length - idx}`,
+          desk: r.requestType,
+          subject: r.title,
+          status: r.status,
+        }))
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [employee?.email]);
+
+  async function handleCreateTicket(e) {
     e.preventDefault();
     if (!subject.trim()) {
       showToast({ type: "error", message: "Please enter a ticket subject." });
       return;
     }
     const id = `TKT-${100 + tickets.length + 1}`;
+    const trimmedSubject = subject.trim();
+    const result = await persistEmployeeRequest({
+      ...buildEmployeePayload(employee),
+      category: "helpdesk",
+      requestType: desk,
+      title: trimmedSubject,
+      reason: trimmedSubject,
+      metadata: { desk },
+      status: "Open",
+    });
+    if (!result.ok) {
+      showToast({ type: "error", message: result.message });
+      return;
+    }
+    const saved = result.request;
+
     setTickets((prev) => [
-      { id, desk, subject: subject.trim(), status: "Open" },
-      ...prev,
+      {
+        id,
+        desk,
+        subject: trimmedSubject,
+        status: saved?.status || "Open",
+      },
+      ...prev.filter((item) => item.id !== "TKT-101"),
     ]);
     setSubject("");
     showToast({

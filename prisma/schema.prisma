@@ -89,3 +89,27 @@ model Counter {
 
   @@map("counters")
 }
+
+model EmployeeRequest {
+  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  category      String
+  requestType   String
+  employeeId    String?
+  employeeCode  String?
+  employeeName  String
+  employeeEmail String
+  department    String?
+  title         String
+  dateRange     String?
+  reason        String?
+  amount        String?
+  metadata      Json?
+  status        String   @default("Pending")
+  adminNote     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([category, createdAt])
+  @@index([employeeEmail, createdAt])
+  @@map("employee_requests")
+}

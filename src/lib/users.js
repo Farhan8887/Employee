@@ -173,3 +173,33 @@ export async function getEmployeeProfileByEmail(rawEmail) {
     return null;
   }
 }
+
+export async function listRegisteredUsers() {
+  try {
+    const users = await prisma.user.findMany({
+      orderBy: [{ createdAt: "desc" }],
+      select: {
+        id: true,
+        fullName: true,
+        firstName: true,
+        lastName: true,
+        email: true,
+        status: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    });
+    return users.map((u) => ({
+      id: String(u.id),
+      fullName: u.fullName || `${u.firstName} ${u.lastName}`.trim(),
+      firstName: u.firstName || "",
+      lastName: u.lastName || "",
+      email: u.email,
+      status: u.status || "Registered",
+      createdAt: u.createdAt ? u.createdAt.toISOString() : null,
+      updatedAt: u.updatedAt ? u.updatedAt.toISOString() : null,
+    }));
+  } catch {
+    return [];
+  }
+}

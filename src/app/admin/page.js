@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import AdminPortalView from "@/components/AdminPortalView";
 import { getAdminSession } from "@/lib/auth";
 import { listEmployees } from "@/lib/employees";
+import { listEmployeeRequests } from "@/lib/requests";
+import { listRegisteredUsers } from "@/lib/users";
 
 export const metadata = {
   title: "Admin Portal | Employee Registration",
@@ -13,14 +15,30 @@ export default async function AdminPage() {
 
   const admin = await getAdminSession();
   let employees = [];
+  let registeredUsers = [];
+  let requests = [];
 
   if (admin) {
     try {
-      employees = await listEmployees();
+      [employees, registeredUsers, requests] = await Promise.all([
+        listEmployees(),
+        listRegisteredUsers(),
+        listEmployeeRequests(),
+      ]);
     } catch {
       employees = [];
+      registeredUsers = [];
+      requests = [];
     }
   }
 
-  return <AdminPortalView admin={admin} initialEmployees={employees} />;
+  return (
+    <AdminPortalView
+      key={admin ? admin.email : "guest"}
+      admin={admin}
+      initialEmployees={employees}
+      initialRegisteredUsers={registeredUsers}
+      initialRequests={requests}
+    />
+  );
 }

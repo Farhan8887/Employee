@@ -626,7 +626,9 @@ export default function DashboardShell({
         {activeTab === "payroll" && (
           <PayrollTaxModule employee={activeEmployee} />
         )}
-        {activeTab === "travel" && <TravelExpensesModule />}
+        {activeTab === "travel" && (
+          <TravelExpensesModule employee={activeEmployee} />
+        )}
         {activeTab === "performance" && (
           <PerformanceOkrsModule employee={activeEmployee} />
         )}
@@ -634,7 +636,9 @@ export default function DashboardShell({
         {activeTab === "rewards" && (
           <RewardsPulseModule allEmployees={allEmployees} />
         )}
-        {activeTab === "desk" && <SupportDeskModule />}
+        {activeTab === "desk" && (
+          <SupportDeskModule employee={activeEmployee} />
+        )}
       </div>
     </div>
   );

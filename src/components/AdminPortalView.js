@@ -2,45 +2,147 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import DashboardShell from "./DashboardShell";
+import { useEffect, useMemo, useState } from "react";
 import PasswordInput from "./PasswordInput";
 import { useToast } from "./ToastProvider";
+import { formatDateToDDMMYYYY } from "@/lib/validation";
 
 const INPUT_CLASS =
   "w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 shadow-xs transition placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500";
 
-const ADMIN_FALLBACK_PROFILE = {
-  id: "admin",
-  employeeCode: "ADMIN",
-  firstName: "Staff",
-  lastName: "Admin",
-  email: "staffadmin@gmail.com",
-  emailVerified: true,
-  phone: "—",
-  gender: "—",
-  age: null,
-  dateOfBirth: "",
-  department: "Administration",
-  jobTitle: "Organization Admin",
-  employmentType: "Full-time",
-  workMode: "Hybrid",
-  status: "Active",
-  startDate: "",
-  address: "",
-  city: "",
-  country: "",
-  emergencyContactName: "",
-  emergencyContactPhone: "",
-  bankName: "",
-  bankAccountNumber: "",
-  ifscCode: "",
-  dependents: [],
-};
+const ADMIN_TABS = [
+  { id: "overview", label: "Admin Overview" },
+  { id: "employees", label: "Employees & Registered" },
+  { id: "all_requests", label: "All Requests" },
+  { id: "leaves", label: "Leave, WFH & Comp-Off" },
+  { id: "attendance", label: "Attendance & Regularizations" },
+  { id: "expenses", label: "Expense & Travel" },
+  { id: "helpdesk", label: "Helpdesk Queue" },
+];
+
+function StatusBadge({ status }) {
+  const s = (status || "Pending").toLowerCase();
+  const cls =
+    s === "approved" || s === "resolved" || s === "active" || s === "completed"
+      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300"
+      : s === "rejected"
+        ? "bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300"
+        : s === "registered" || s === "policy passed" || s === "in progress"
+          ? "bg-sky-100 text-sky-800 dark:bg-sky-900/60 dark:text-sky-300"
+          : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300";
+
+  return (
+    <span
+      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}
+    >
+      {status || "Pending"}
+    </span>
+  );
+}
+
+function KpiIcon({ kind }) {
+  const props = {
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: "2",
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    className: "h-4 w-4",
+    "aria-hidden": true,
+  };
+
+  switch (kind) {
+    case "employees":
+      return (
+        <svg {...props}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    case "leaves":
+      return (
+        <svg {...props}>
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
+    case "expenses":
+      return (
+        <svg {...props}>
+          <path d="M4 3h16v18l-3-2-2 2-3-2-3 2-2-2-3 2V3Z" />
+          <line x1="8" y1="8" x2="16" y2="8" />
+          <line x1="8" y1="12" x2="14" y2="12" />
+        </svg>
+      );
+    case "payroll":
+      return (
+        <svg {...props}>
+          <rect x="2" y="5" width="20" height="14" rx="2" />
+          <path d="M16 12h4" />
+        </svg>
+      );
+    case "okr":
+      return (
+        <svg {...props}>
+          <path d="M3 3v18h18" />
+          <path d="m7 14 4-4 3 3 5-6" />
+        </svg>
+      );
+    case "lms":
+      return (
+        <svg {...props}>
+          <path d="M22 10 12 5 2 10l10 5 10-5Z" />
+          <path d="M6 12v5c3 2 9 2 12 0v-5" />
+        </svg>
+      );
+    case "attendance":
+      return (
+        <svg {...props}>
+          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+          <circle cx="12" cy="10" r="3" />
+        </svg>
+      );
+    case "helpdesk":
+    default:
+      return (
+        <svg {...props}>
+          <path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v3a2 2 0 0 0 0 4v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 0 0-4V7Z" />
+        </svg>
+      );
+  }
+}
+
+function AdminKpiCard({ title, value, subtitle, icon }) {
+  return (
+    <div className="flex items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+      <div>
+        <p className="text-[11px] font-bold tracking-wider text-slate-500 uppercase dark:text-slate-400">
+          {title}
+        </p>
+        <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">
+          {value}
+        </p>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          {subtitle}
+        </p>
+      </div>
+      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+        <KpiIcon kind={icon} />
+      </span>
+    </div>
+  );
+}
 
 export default function AdminPortalView({
   admin = null,
   initialEmployees = [],
+  initialRegisteredUsers = [],
+  initialRequests = [],
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -50,8 +152,180 @@ export default function AdminPortalView({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  const [activeTab, setActiveTab] = useState("overview");
+  const [employeeSubTab, setEmployeeSubTab] = useState("forms"); // "forms" | "registered"
+  const [leaveFilter, setLeaveFilter] = useState("All");
+  const [expenseFilter, setExpenseFilter] = useState("All");
+  const [allRequestsFilter, setAllRequestsFilter] = useState("all");
+
   const [employees, setEmployees] = useState(initialEmployees);
+  const [registeredUsers] = useState(initialRegisteredUsers);
+  const [requests, setRequests] = useState(initialRequests);
+  const [isRefreshingRequests, setIsRefreshingRequests] = useState(false);
+  const [updatingRequestId, setUpdatingRequestId] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedEmployee, setSelectedEmployee] = useState(null);
   const [deletingId, setDeletingId] = useState("");
+
+  useEffect(() => {
+    if (!admin) return;
+    let active = true;
+    fetch("/api/requests", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.requests)) {
+          setRequests(data.requests);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [admin, activeTab]);
+
+  const employeeEmailSet = useMemo(() => {
+    return new Set(
+      employees.map((e) => (e.email || "").trim().toLowerCase()).filter(Boolean)
+    );
+  }, [employees]);
+
+  const filteredEmployees = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return employees;
+    return employees.filter((emp) => {
+      const name = `${emp.firstName} ${emp.lastName}`.toLowerCase();
+      return (
+        name.includes(q) ||
+        (emp.email || "").toLowerCase().includes(q) ||
+        (emp.employeeCode || "").toLowerCase().includes(q) ||
+        (emp.department || "").toLowerCase().includes(q) ||
+        (emp.jobTitle || "").toLowerCase().includes(q)
+      );
+    });
+  }, [employees, searchQuery]);
+
+  const filteredRegisteredUsers = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return registeredUsers;
+    return registeredUsers.filter((u) => {
+      return (
+        (u.fullName || "").toLowerCase().includes(q) ||
+        (u.email || "").toLowerCase().includes(q) ||
+        (u.status || "").toLowerCase().includes(q)
+      );
+    });
+  }, [registeredUsers, searchQuery]);
+
+  const leaveRequests = useMemo(
+    () => requests.filter((r) => r.category === "leave"),
+    [requests]
+  );
+  const filteredLeaveRequests = useMemo(() => {
+    if (leaveFilter === "All") return leaveRequests;
+    if (leaveFilter === "Leave") {
+      return leaveRequests.filter(
+        (r) =>
+          r.requestType !== "Work From Home" && r.requestType !== "Comp-Off"
+      );
+    }
+    return leaveRequests.filter((r) => r.requestType === leaveFilter);
+  }, [leaveRequests, leaveFilter]);
+
+  const regularizations = useMemo(
+    () => requests.filter((r) => r.category === "attendance"),
+    [requests]
+  );
+
+  const expenseTravelItems = useMemo(
+    () =>
+      requests.filter(
+        (r) => r.category === "expense" || r.category === "travel"
+      ),
+    [requests]
+  );
+  const filteredExpenseTravelItems = useMemo(() => {
+    if (expenseFilter === "All") return expenseTravelItems;
+    if (expenseFilter === "Expense Claims") {
+      return expenseTravelItems.filter((r) => r.category === "expense");
+    }
+    return expenseTravelItems.filter((r) => r.category === "travel");
+  }, [expenseTravelItems, expenseFilter]);
+
+  const tickets = useMemo(
+    () => requests.filter((r) => r.category === "helpdesk"),
+    [requests]
+  );
+
+  const filteredAllRequests = useMemo(() => {
+    if (allRequestsFilter === "all") return requests;
+    return requests.filter((r) => r.category === allRequestsFilter);
+  }, [requests, allRequestsFilter]);
+
+  const pendingLeavesCount = leaveRequests.filter(
+    (l) => l.status === "Pending"
+  ).length;
+  const pendingExpenseCount = expenseTravelItems.filter(
+    (e) => e.status === "Pending" || e.status === "Pending Approval"
+  ).length;
+  const pendingRegCount = regularizations.filter(
+    (r) => r.status === "Pending"
+  ).length;
+  const openTicketsCount = tickets.filter((t) => t.status === "Open").length;
+  const totalPendingRequestsCount =
+    pendingLeavesCount +
+    pendingExpenseCount +
+    pendingRegCount +
+    openTicketsCount;
+  const linkedAccountsCount =
+    employees.filter((e) => Boolean(e.bankAccountNumber)).length ||
+    employees.length;
+
+  async function refreshRequests() {
+    setIsRefreshingRequests(true);
+    try {
+      const res = await fetch("/api/requests", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data?.requests)) {
+        setRequests(data.requests);
+      }
+    } finally {
+      setIsRefreshingRequests(false);
+    }
+  }
+
+  async function handleUpdateRequestStatus(id, nextStatus) {
+    setUpdatingRequestId(id);
+    try {
+      const res = await fetch(`/api/requests/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          message: data?.message || "Unable to update request status.",
+        });
+        return;
+      }
+      setRequests((prev) =>
+        prev.map((item) => (item.id === id ? data.request : item))
+      );
+      showToast({
+        type: nextStatus === "Rejected" ? "info" : "success",
+        message: `Request marked as ${nextStatus}.`,
+      });
+    } catch {
+      showToast({
+        type: "error",
+        message: "Network error while updating request.",
+      });
+    } finally {
+      setUpdatingRequestId("");
+    }
+  }
 
   async function handleAdminLogin(e) {
     e.preventDefault();
@@ -119,6 +393,9 @@ export default function AdminPortalView({
         return;
       }
       setEmployees((prev) => prev.filter((emp) => emp.id !== id));
+      if (selectedEmployee?.id === id) {
+        setSelectedEmployee(null);
+      }
       showToast({
         type: "success",
         title: "Deleted",
@@ -237,57 +514,1146 @@ export default function AdminPortalView({
   }
 
   return (
-    <div>
-      <div className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white px-5 py-3.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-          <div className="flex items-center gap-3">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-sm">
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                className="h-5 w-5"
-                aria-hidden="true"
-              >
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-              </svg>
-            </span>
-            <div>
-              <h1 className="text-base font-bold text-slate-900 dark:text-white">
-                Admin Portal
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Full Organization Access &middot; {employees.length} employees
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/register"
-              className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
-            >
-              + New Employee Form
-            </Link>
-            <button
-              type="button"
-              onClick={handleAdminLogout}
-              className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              Admin Sign Out
-            </button>
-          </div>
+    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-start lg:px-8">
+      {/* Left Admin Console Sidebar */}
+      <aside className="w-full shrink-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-20 lg:w-64 dark:border-slate-800 dark:bg-slate-900">
+        <div className="border-b border-slate-100 pb-4 dark:border-slate-800">
+          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
+            ADMIN CONSOLE
+          </span>
+          <p className="mt-1.5 truncate text-sm font-bold text-slate-900 dark:text-white">
+            {admin.email}
+          </p>
         </div>
-      </div>
 
-      <DashboardShell
-        employee={employees[0] || ADMIN_FALLBACK_PROFILE}
-        allEmployees={employees}
-        isAdmin
-        onDeleteEmployee={handleDeleteEmployee}
-        deletingId={deletingId}
-      />
+        <nav aria-label="Admin Console" className="mt-4 space-y-1">
+          {ADMIN_TABS.map((tab) => {
+            const active = activeTab === tab.id;
+            const badgeCount =
+              tab.id === "all_requests"
+                ? totalPendingRequestsCount
+                : tab.id === "leaves"
+                  ? pendingLeavesCount
+                  : tab.id === "attendance"
+                    ? pendingRegCount
+                    : tab.id === "expenses"
+                      ? pendingExpenseCount
+                      : tab.id === "helpdesk"
+                        ? openTicketsCount
+                        : 0;
+
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
+                  active
+                    ? "bg-gradient-to-r from-indigo-600 to-blue-500 text-white shadow-sm"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                }`}
+              >
+                <span className="truncate">{tab.label}</span>
+                {badgeCount > 0 ? (
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      active
+                        ? "bg-white/20 text-white"
+                        : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300"
+                    }`}
+                  >
+                    {badgeCount}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="mt-6 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <button
+            type="button"
+            onClick={handleAdminLogout}
+            className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
+          >
+            Admin Logout
+          </button>
+          <Link
+            href="/"
+            className="flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            &larr; Back to Employee View
+          </Link>
+        </div>
+      </aside>
+
+      {/* Right Main Admin Content */}
+      <div className="min-w-0 flex-1 space-y-6">
+        {activeTab === "overview" && (
+          <>
+            <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+              <span className="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-1 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
+                ADMIN DASHBOARD
+              </span>
+              <h1 className="mt-3 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-white">
+                Organization &amp; Employee Administration
+              </h1>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Manage staff directory, approve leave/regularization requests,
+                review expense claims, and resolve helpdesk tickets.
+              </p>
+            </section>
+
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <AdminKpiCard
+                title="TOTAL EMPLOYEES"
+                value={employees.length}
+                subtitle={`${registeredUsers.length} registered accounts`}
+                icon="employees"
+              />
+              <AdminKpiCard
+                title="PENDING LEAVES"
+                value={pendingLeavesCount}
+                subtitle={`${leaveRequests.length} total leave/WFH/comp-off`}
+                icon="leaves"
+              />
+              <AdminKpiCard
+                title="EXPENSE & TRAVEL"
+                value={expenseTravelItems.length}
+                subtitle={`${pendingExpenseCount} pending approval`}
+                icon="expenses"
+              />
+              <AdminKpiCard
+                title="MONTHLY PAYROLL POOL"
+                value={`₹${employees.length * 88}k`}
+                subtitle={`${linkedAccountsCount} payout accounts linked`}
+                icon="payroll"
+              />
+              <AdminKpiCard
+                title="OKR ATTAINMENT"
+                value="74%"
+                subtitle="3 employee goals tracked"
+                icon="okr"
+              />
+              <AdminKpiCard
+                title="LMS COMPLIANCE"
+                value="50%"
+                subtitle="3 learning updates"
+                icon="lms"
+              />
+              <AdminKpiCard
+                title="REGULARIZATIONS"
+                value={pendingRegCount}
+                subtitle={`${regularizations.length} attendance requests`}
+                icon="attendance"
+              />
+              <AdminKpiCard
+                title="OPEN HELPDESK TICKETS"
+                value={openTicketsCount}
+                subtitle={`${tickets.length} total HR/IT/Finance`}
+                icon="helpdesk"
+              />
+            </div>
+
+            {/* Admin-Perspective Operational Details */}
+            <div className="grid gap-6 lg:grid-cols-2">
+              {/* Pending Approvals Queue */}
+              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      Pending Approvals &amp; Action Queue
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Leave, WFH, Comp-Off, Regularization, Expense, Travel &amp;
+                      Helpdesk
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("all_requests")}
+                    className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
+                  >
+                    View All &rarr;
+                  </button>
+                </div>
+
+                <div className="mt-4 space-y-2.5">
+                  {requests
+                    .filter(
+                      (r) =>
+                        r.status === "Pending" ||
+                        r.status === "Pending Approval" ||
+                        r.status === "Open" ||
+                        r.status === "Policy Passed"
+                    )
+                    .slice(0, 5)
+                    .map((item) => {
+                      const isHelpdesk = item.category === "helpdesk";
+                      const busy = updatingRequestId === item.id;
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs dark:border-slate-800 dark:bg-slate-950"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-slate-900 dark:text-white">
+                              {item.employeeName} &middot; {item.requestType}
+                              {item.amount ? ` (₹${item.amount})` : ""}
+                            </p>
+                            <p className="truncate text-slate-500 dark:text-slate-400">
+                              {item.title}
+                              {item.dateRange ? ` · ${item.dateRange}` : ""}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateRequestStatus(
+                                  item.id,
+                                  isHelpdesk ? "Resolved" : "Approved"
+                                )
+                              }
+                              className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              {isHelpdesk ? "Resolve" : "Approve"}
+                            </button>
+                            {!isHelpdesk && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleUpdateRequestStatus(item.id, "Rejected")
+                                }
+                                className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                              >
+                                Reject
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                  {totalPendingRequestsCount === 0 && (
+                    <div className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                      All employee requests are caught up.
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {/* Workforce, Payroll & Compliance Summary */}
+              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                      Workforce, Payroll &amp; Compliance
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Organization-wide breakdown from employee records
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("employees")}
+                    className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
+                  >
+                    Directory &rarr;
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Work Mode Split
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">
+                      Remote:{" "}
+                      <span className="font-bold">
+                        {employees.filter((e) => e.workMode === "Remote").length}
+                      </span>{" "}
+                      &middot; Hybrid:{" "}
+                      <span className="font-bold">
+                        {employees.filter((e) => e.workMode === "Hybrid").length}
+                      </span>{" "}
+                      &middot; On-site:{" "}
+                      <span className="font-bold">
+                        {employees.filter((e) => e.workMode === "On-site").length}
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Bank &amp; Payout Readiness
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                        {linkedAccountsCount}
+                      </span>{" "}
+                      of {employees.length} payout accounts linked
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Onboarding Forms
+                    </p>
+                    <p className="mt-1.5 text-xs text-slate-700 dark:text-slate-300">
+                      <span className="font-bold">{employees.length}</span>{" "}
+                      completed &middot;{" "}
+                      <span className="font-bold text-amber-600 dark:text-amber-400">
+                        {
+                          registeredUsers.filter(
+                            (u) =>
+                              !employeeEmailSet.has(
+                                (u.email || "").trim().toLowerCase()
+                              )
+                          ).length
+                        }
+                      </span>{" "}
+                      pending form
+                    </p>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-950">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Departments Active
+                    </p>
+                    <p className="mt-1.5 truncate text-xs text-slate-700 dark:text-slate-300">
+                      {Array.from(
+                        new Set(
+                          employees
+                            .map((e) => e.department)
+                            .filter(Boolean)
+                        )
+                      ).join(", ") || "None yet"}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </>
+        )}
+
+        {activeTab === "employees" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  Employees &amp; Registered Accounts
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  {employees.length} employee registration forms &middot;{" "}
+                  {registeredUsers.length} registered user accounts in MongoDB.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search name, email, code, dept..."
+                  className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                />
+                <Link
+                  href="/register"
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+                >
+                  + New Employee Form
+                </Link>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setEmployeeSubTab("forms")}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  employeeSubTab === "forms"
+                    ? "bg-indigo-600 text-white"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                }`}
+              >
+                Employee Registration Forms ({filteredEmployees.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setEmployeeSubTab("registered")}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  employeeSubTab === "registered"
+                    ? "bg-indigo-600 text-white"
+                    : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                }`}
+              >
+                Registered Employee Accounts ({filteredRegisteredUsers.length})
+              </button>
+            </div>
+
+            {employeeSubTab === "forms" ? (
+              <div className="mt-6 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                      <th className="py-3 pr-4">Code</th>
+                      <th className="py-3 pr-4">Employee</th>
+                      <th className="py-3 pr-4">Role &amp; Department</th>
+                      <th className="py-3 pr-4">Status</th>
+                      <th className="py-3 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredEmployees.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="py-6 text-center text-sm text-slate-500 dark:text-slate-400"
+                        >
+                          No employee registration forms found.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredEmployees.map((emp) => {
+                        const fullName = `${emp.firstName} ${emp.lastName}`.trim();
+                        return (
+                          <tr key={emp.id}>
+                            <td className="py-3 pr-4 font-mono text-xs font-semibold text-indigo-600 dark:text-indigo-400">
+                              {emp.employeeCode}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <p className="font-semibold text-slate-900 dark:text-white">
+                                {fullName}
+                              </p>
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                {emp.email} &middot; {emp.phone}
+                              </p>
+                            </td>
+                            <td className="py-3 pr-4 text-slate-700 dark:text-slate-300">
+                              {emp.jobTitle} &middot; {emp.department}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <StatusBadge status={emp.status || "Active"} />
+                            </td>
+                            <td className="py-3 text-right">
+                              <div className="inline-flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEmployee(emp)}
+                                  className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
+                                >
+                                  View Form
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteEmployee(emp.id, fullName)
+                                  }
+                                  disabled={deletingId === emp.id}
+                                  className="rounded-lg border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                                >
+                                  {deletingId === emp.id ? "Removing..." : "Delete"}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="mt-6 overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                      <th className="py-3 pr-4">Registered Employee</th>
+                      <th className="py-3 pr-4">Email</th>
+                      <th className="py-3 pr-4">Account Status</th>
+                      <th className="py-3 pr-4">Employee Form</th>
+                      <th className="py-3 pr-4">Registered On</th>
+                      <th className="py-3 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredRegisteredUsers.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={6}
+                          className="py-6 text-center text-sm text-slate-500 dark:text-slate-400"
+                        >
+                          No registered user accounts found.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredRegisteredUsers.map((user) => {
+                        const normalizedEmail = (user.email || "")
+                          .trim()
+                          .toLowerCase();
+                        const hasForm = employeeEmailSet.has(normalizedEmail);
+                        const matchingEmp = hasForm
+                          ? employees.find(
+                              (e) =>
+                                (e.email || "").trim().toLowerCase() ===
+                                normalizedEmail
+                            )
+                          : null;
+
+                        return (
+                          <tr key={user.id}>
+                            <td className="py-3 pr-4 font-semibold text-slate-900 dark:text-white">
+                              {user.fullName}
+                            </td>
+                            <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
+                              {user.email}
+                            </td>
+                            <td className="py-3 pr-4">
+                              <StatusBadge status={user.status || "Registered"} />
+                            </td>
+                            <td className="py-3 pr-4">
+                              <StatusBadge
+                                status={hasForm ? "Completed" : "Form Pending"}
+                              />
+                            </td>
+                            <td className="py-3 pr-4 text-xs text-slate-500 dark:text-slate-400">
+                              {user.createdAt
+                                ? formatDateToDDMMYYYY(user.createdAt)
+                                : "—"}
+                            </td>
+                            <td className="py-3 text-right">
+                              {matchingEmp ? (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEmployeeSubTab("forms");
+                                    setSelectedEmployee(matchingEmp);
+                                  }}
+                                  className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
+                                >
+                                  View Form
+                                </button>
+                              ) : (
+                                <span className="text-xs text-slate-400">
+                                  Awaiting form
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {selectedEmployee ? (
+              <div className="mt-6 rounded-2xl border border-indigo-200 bg-slate-50 p-5 dark:border-indigo-900/60 dark:bg-slate-950">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {selectedEmployee.firstName} {selectedEmployee.lastName} (
+                    {selectedEmployee.employeeCode})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEmployee(null)}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    Close
+                  </button>
+                </div>
+                <div className="mt-4 grid gap-3 text-xs sm:grid-cols-3">
+                  <div>
+                    <span className="text-slate-500">Phone:</span>{" "}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {selectedEmployee.phone}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">DOB:</span>{" "}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {formatDateToDDMMYYYY(selectedEmployee.dateOfBirth) ||
+                        "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Start Date:</span>{" "}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {formatDateToDDMMYYYY(selectedEmployee.startDate) || "—"}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Work Mode:</span>{" "}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {selectedEmployee.workMode} (
+                      {selectedEmployee.employmentType})
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Bank:</span>{" "}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {selectedEmployee.bankName || "—"}{" "}
+                      {selectedEmployee.bankAccountNumber
+                        ? `(${selectedEmployee.bankAccountNumber})`
+                        : ""}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Dependents:</span>{" "}
+                    <strong className="text-slate-900 dark:text-slate-100">
+                      {selectedEmployee.dependents?.length
+                        ? selectedEmployee.dependents
+                            .map((d) =>
+                              d.relation ? `${d.name} (${d.relation})` : d.name
+                            )
+                            .join(", ")
+                        : selectedEmployee.dependentName || "—"}
+                    </strong>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        )}
+
+        {activeTab === "all_requests" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  All Employee Requests
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Unified queue of Leave, WFH, Comp-Off, Attendance
+                  Regularization, Travel, Expense, and Helpdesk requests.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={refreshRequests}
+                disabled={isRefreshingRequests}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                {isRefreshingRequests ? "Refreshing..." : "Refresh Queue"}
+              </button>
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-2">
+              {[
+                { id: "all", label: `All (${requests.length})` },
+                { id: "leave", label: `Leave / WFH / Comp-Off (${leaveRequests.length})` },
+                { id: "attendance", label: `Regularizations (${regularizations.length})` },
+                { id: "travel", label: `Travel (${requests.filter((r) => r.category === "travel").length})` },
+                { id: "expense", label: `Expenses (${requests.filter((r) => r.category === "expense").length})` },
+                { id: "helpdesk", label: `Helpdesk (${tickets.length})` },
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setAllRequestsFilter(pill.id)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    allRequestsFilter === pill.id
+                      ? "bg-indigo-600 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-6 space-y-3">
+              {filteredAllRequests.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  No employee requests submitted yet. Requests submitted from
+                  the employee dashboard will appear here automatically.
+                </div>
+              ) : (
+                filteredAllRequests.map((item) => {
+                  const isHelpdesk = item.category === "helpdesk";
+                  const isPending =
+                    item.status === "Pending" ||
+                    item.status === "Pending Approval" ||
+                    item.status === "Open" ||
+                    item.status === "Policy Passed";
+                  const busy = updatingRequestId === item.id;
+
+                  return (
+                    <div
+                      key={item.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm dark:border-slate-800 dark:bg-slate-950"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+                            {item.category}
+                          </span>
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {item.employeeName}
+                            {item.employeeCode ? ` (${item.employeeCode})` : ""}{" "}
+                            &middot; {item.requestType}
+                          </p>
+                          {item.amount ? (
+                            <span className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                              ₹{item.amount}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {item.title}
+                          {item.dateRange ? ` · ${item.dateRange}` : ""}
+                          {item.reason && item.reason !== item.title
+                            ? ` — ${item.reason}`
+                            : ""}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {item.employeeEmail}
+                          {item.department ? ` · ${item.department}` : ""}
+                          {item.metadata?.travelMode
+                            ? ` · Mode: ${item.metadata.travelMode}`
+                            : ""}
+                          {item.metadata?.receiptName
+                            ? ` · Receipt: ${item.metadata.receiptName}`
+                            : ""}
+                          {item.metadata?.policyCheck
+                            ? ` · ${item.metadata.policyCheck}`
+                            : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={item.status} />
+                        {isHelpdesk ? (
+                          item.status !== "Resolved" ? (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateRequestStatus(item.id, "Resolved")
+                              }
+                              className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              Resolve
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateRequestStatus(item.id, "Open")
+                              }
+                              className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
+                            >
+                              Reopen
+                            </button>
+                          )
+                        ) : isPending ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateRequestStatus(item.id, "Approved")
+                              }
+                              className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() =>
+                                handleUpdateRequestStatus(item.id, "Rejected")
+                              }
+                              className="rounded-lg border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "leaves" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  Leave, WFH &amp; Comp-Off Requests
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Review and approve Casual/Sick/Earned Leave, Work From Home,
+                  and Comp-Off requests.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={refreshRequests}
+                disabled={isRefreshingRequests}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                {isRefreshingRequests ? "Refreshing..." : "Refresh"}
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              {["All", "Leave", "Work From Home", "Comp-Off"].map((filter) => (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => setLeaveFilter(filter)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    leaveFilter === filter
+                      ? "bg-indigo-600 text-white"
+                      : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                  }`}
+                >
+                  {filter}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-6 space-y-3">
+              {filteredLeaveRequests.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  No Leave, WFH, or Comp-Off requests found.
+                </div>
+              ) : (
+                filteredLeaveRequests.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm dark:border-slate-800 dark:bg-slate-950"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {item.employeeName}
+                        {item.employeeCode ? ` (${item.employeeCode})` : ""}{" "}
+                        &middot; {item.requestType}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {item.dateRange || "—"} &mdash; {item.reason}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {item.employeeEmail}
+                        {item.department ? ` · ${item.department}` : ""}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={item.status} />
+                      {item.status === "Pending" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={updatingRequestId === item.id}
+                            onClick={() =>
+                              handleUpdateRequestStatus(item.id, "Approved")
+                            }
+                            className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updatingRequestId === item.id}
+                            onClick={() =>
+                              handleUpdateRequestStatus(item.id, "Rejected")
+                            }
+                            className="rounded-lg border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "attendance" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  Attendance &amp; Regularizations
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Review missed check-in/out, geo-fence exceptions, and shift
+                  regularization requests.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={refreshRequests}
+                disabled={isRefreshingRequests}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                {isRefreshingRequests ? "Refreshing..." : "Refresh"}
+              </button>
+            </div>
+            <div className="mt-6 space-y-3">
+              {regularizations.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  No attendance regularization requests found.
+                </div>
+              ) : (
+                regularizations.map((r) => (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm dark:border-slate-800 dark:bg-slate-950"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {r.employeeName}
+                        {r.employeeCode ? ` (${r.employeeCode})` : ""} &middot;{" "}
+                        {r.requestType}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        <span className="font-mono">{r.dateRange || "—"}</span>{" "}
+                        &mdash; {r.reason}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {r.employeeEmail}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={r.status} />
+                      {r.status === "Pending" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={updatingRequestId === r.id}
+                            onClick={() =>
+                              handleUpdateRequestStatus(r.id, "Approved")
+                            }
+                            className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={updatingRequestId === r.id}
+                            onClick={() =>
+                              handleUpdateRequestStatus(r.id, "Rejected")
+                            }
+                            className="rounded-lg border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                          >
+                            Reject
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "expenses" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  Expense &amp; Travel Requests
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Approve employee expense reimbursement claims and business
+                  travel requisitions.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={refreshRequests}
+                disabled={isRefreshingRequests}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                {isRefreshingRequests ? "Refreshing..." : "Refresh"}
+              </button>
+            </div>
+
+            <div className="mt-4 flex flex-wrap gap-2">
+              {["All", "Expense Claims", "Travel Requisitions"].map(
+                (filter) => (
+                  <button
+                    key={filter}
+                    type="button"
+                    onClick={() => setExpenseFilter(filter)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                      expenseFilter === filter
+                        ? "bg-indigo-600 text-white"
+                        : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+                    }`}
+                  >
+                    {filter}
+                  </button>
+                )
+              )}
+            </div>
+
+            <div className="mt-6 space-y-3">
+              {filteredExpenseTravelItems.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  No expense claims or travel requisitions found.
+                </div>
+              ) : (
+                filteredExpenseTravelItems.map((exp) => {
+                  const canAct =
+                    exp.status === "Pending" ||
+                    exp.status === "Pending Approval" ||
+                    exp.status === "Policy Passed";
+                  return (
+                    <div
+                      key={exp.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm dark:border-slate-800 dark:bg-slate-950"
+                    >
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-white">
+                          {exp.employeeName}
+                          {exp.employeeCode ? ` (${exp.employeeCode})` : ""}{" "}
+                          &middot; {exp.requestType}
+                          {exp.amount ? ` (₹${exp.amount})` : ""}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {exp.title}
+                          {exp.dateRange ? ` · ${exp.dateRange}` : ""}
+                          {exp.reason && exp.reason !== exp.title
+                            ? ` — ${exp.reason}`
+                            : ""}
+                        </p>
+                        <p className="text-[11px] text-slate-400">
+                          {exp.employeeEmail}
+                          {exp.metadata?.travelMode
+                            ? ` · Mode: ${exp.metadata.travelMode}`
+                            : ""}
+                          {exp.metadata?.receiptName
+                            ? ` · Receipt: ${exp.metadata.receiptName}`
+                            : ""}
+                          {exp.metadata?.policyCheck
+                            ? ` · ${exp.metadata.policyCheck}`
+                            : ""}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={exp.status} />
+                        {canAct && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={updatingRequestId === exp.id}
+                              onClick={() =>
+                                handleUpdateRequestStatus(exp.id, "Approved")
+                              }
+                              className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updatingRequestId === exp.id}
+                              onClick={() =>
+                                handleUpdateRequestStatus(exp.id, "Rejected")
+                              }
+                              className="rounded-lg border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900/60 dark:text-rose-400"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+
+        {activeTab === "helpdesk" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-2xl font-bold text-slate-900 dark:text-white">
+                  Helpdesk Queue
+                </h2>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                  Resolve employee HR, IT, and Finance support tickets.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={refreshRequests}
+                disabled={isRefreshingRequests}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+              >
+                {isRefreshingRequests ? "Refreshing..." : "Refresh"}
+              </button>
+            </div>
+            <div className="mt-6 space-y-3">
+              {tickets.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
+                  No helpdesk tickets submitted yet.
+                </div>
+              ) : (
+                tickets.map((t) => (
+                  <div
+                    key={t.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm dark:border-slate-800 dark:bg-slate-950"
+                  >
+                    <div>
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        {t.requestType} &middot; {t.title}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {t.employeeName}
+                        {t.employeeCode ? ` (${t.employeeCode})` : ""} &middot;{" "}
+                        {t.employeeEmail}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <StatusBadge status={t.status} />
+                      {t.status !== "Resolved" ? (
+                        <button
+                          type="button"
+                          disabled={updatingRequestId === t.id}
+                          onClick={() =>
+                            handleUpdateRequestStatus(t.id, "Resolved")
+                          }
+                          className="rounded-lg bg-emerald-600 px-3 py-1 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          Resolve
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={updatingRequestId === t.id}
+                          onClick={() =>
+                            handleUpdateRequestStatus(t.id, "Open")
+                          }
+                          className="rounded-lg border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200"
+                        >
+                          Reopen
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        )}
+      </div>
     </div>
   );
 }
