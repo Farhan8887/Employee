@@ -6,6 +6,7 @@ import {
   getSessionCookieOptions,
 } from "@/lib/auth";
 import { createEmployee, listEmployees } from "@/lib/employees";
+import { prisma } from "@/lib/prisma";
 
 export async function GET(request) {
   try {
@@ -51,7 +52,10 @@ export async function POST(request) {
   }
 
   try {
-    const result = await createEmployee(payload);
+    const result = await createEmployee({
+      ...payload,
+      status: payload.status || "Active",
+    });
     if (!result.ok) {
       return NextResponse.json(
         {
@@ -66,6 +70,13 @@ export async function POST(request) {
     revalidatePath("/register");
     revalidatePath("/employees");
     revalidatePath("/welcome");
+
+    await prisma.user
+      .updateMany({
+        where: { email: result.employee.email },
+        data: { status: "Active" },
+      })
+      .catch(() => {});
 
     const response = NextResponse.json(
       {

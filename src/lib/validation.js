@@ -20,7 +20,12 @@ export const EMPLOYMENT_TYPES = [
 
 export const WORK_MODES = ["Onsite", "Hybrid", "Remote"];
 
-export const EMPLOYEE_STATUSES = ["Registered", "Active"];
+export const EMPLOYEE_STATUSES = [
+  "Registered",
+  "Active",
+  "Complete",
+  "Form Reopened",
+];
 
 export const DEPENDENT_RELATIONS = [
   "Spouse",

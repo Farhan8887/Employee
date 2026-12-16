@@ -204,7 +204,120 @@ export default function AdminPortalView({
     status: "Active",
   });
   const [isSavingRole, setIsSavingRole] = useState(false);
+  const [reopeningId, setReopeningId] = useState("");
   const [deletingId, setDeletingId] = useState("");
+  const [payrolls, setPayrolls] = useState([]);
+  const [editingPayrollEmp, setEditingPayrollEmp] = useState(null);
+  const [payrollForm, setPayrollForm] = useState({
+    annualCtc: 1056000,
+    basicPercent: 40,
+    hraPercent: 20,
+    pfMonthly: 1800,
+    professionalTaxMonthly: 200,
+    tdsMonthly: 4500,
+    taxRegime: "New Regime",
+  });
+  const [isSavingPayroll, setIsSavingPayroll] = useState(false);
+
+  function openPayrollEditor(emp) {
+    const existing = payrolls.find(
+      (p) => p.employeeEmail === (emp.email || "").trim().toLowerCase()
+    );
+    setEditingPayrollEmp(emp);
+    setPayrollForm({
+      annualCtc: existing?.annualCtc ?? 1056000,
+      basicPercent: existing?.basicPercent ?? 40,
+      hraPercent: existing?.hraPercent ?? 20,
+      pfMonthly: existing?.pfMonthly ?? 1800,
+      professionalTaxMonthly: existing?.professionalTaxMonthly ?? 200,
+      tdsMonthly: existing?.tdsMonthly ?? 4500,
+      taxRegime: existing?.taxRegime || "New Regime",
+    });
+  }
+
+  async function handleSavePayroll(e) {
+    e.preventDefault();
+    if (!editingPayrollEmp) return;
+    setIsSavingPayroll(true);
+    try {
+      const res = await fetch("/api/payroll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...payrollForm,
+          employeeEmail: editingPayrollEmp.email,
+          employeeId: editingPayrollEmp.id,
+          employeeCode: editingPayrollEmp.employeeCode,
+          employeeName:
+            `${editingPayrollEmp.firstName} ${editingPayrollEmp.lastName}`.trim(),
+          department: editingPayrollEmp.department,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          message: data?.message || "Unable to save payroll settings.",
+        });
+        return;
+      }
+      setPayrolls((prev) => {
+        const filtered = prev.filter(
+          (p) => p.employeeEmail !== data.payroll.employeeEmail
+        );
+        return [data.payroll, ...filtered];
+      });
+      setEditingPayrollEmp(null);
+      showToast({
+        type: "success",
+        message: `Payroll & tax saved for ${editingPayrollEmp.firstName} ${editingPayrollEmp.lastName}.`,
+      });
+    } catch {
+      showToast({
+        type: "error",
+        message: "Network error while saving payroll.",
+      });
+    } finally {
+      setIsSavingPayroll(false);
+    }
+  }
+
+  async function handleReopenEmployeeForm(emp) {
+    setReopeningId(emp.id);
+    try {
+      const res = await fetch(`/api/employees/${encodeURIComponent(emp.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reopenForm: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast({
+          type: "error",
+          message: data?.message || "Unable to reopen employee form.",
+        });
+        return;
+      }
+      setEmployees((prev) =>
+        prev.map((item) => (item.id === emp.id ? data.employee : item))
+      );
+      if (selectedEmployee?.id === emp.id) {
+        setSelectedEmployee(data.employee);
+        setRoleForm((prev) => ({ ...prev, status: data.employee.status }));
+      }
+      showToast({
+        type: "success",
+        message: `${emp.firstName} ${emp.lastName}'s form reopened and employee notified.`,
+      });
+    } catch {
+      showToast({
+        type: "error",
+        message: "Network error while reopening form.",
+      });
+    } finally {
+      setReopeningId("");
+    }
+  }
 
   function openEmployeeForm(emp) {
     setSelectedEmployee(emp);
@@ -263,6 +376,14 @@ export default function AdminPortalView({
   useEffect(() => {
     if (!admin) return;
     let active = true;
+    fetch("/api/payroll", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.payrolls)) {
+          setPayrolls(data.payrolls);
+        }
+      })
+      .catch(() => {});
     fetch("/api/requests", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -1243,6 +1364,16 @@ export default function AdminPortalView({
                                   className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
                                 >
                                   View Form
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleReopenEmployeeForm(emp)}
+                                  disabled={reopeningId === emp.id}
+                                  className="rounded-lg border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-700 hover:bg-amber-50 disabled:opacity-60 dark:border-amber-900/60 dark:text-amber-300"
+                                >
+                                  {reopeningId === emp.id
+                                    ? "Reopening..."
+                                    : "Reopen Form"}
                                 </button>
                                 <button
                                   type="button"
@@ -2342,42 +2473,227 @@ export default function AdminPortalView({
               Payroll &amp; Tax Administration
             </h2>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-              Organization-wide monthly payroll pool (`₹{employees.length * 88}k`) and payout readiness.
+              Configure Annual CTC, salary split, PF, Professional Tax, TDS, and
+              Tax Regime for each employee.
             </p>
             <div className="mt-6 overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 text-xs font-semibold uppercase text-slate-500 dark:border-slate-800 dark:text-slate-400">
                     <th className="py-3 pr-4">Employee</th>
-                    <th className="py-3 pr-4">Department</th>
-                    <th className="py-3 pr-4">Est. Monthly Pool</th>
-                    <th className="py-3">Payout Account</th>
+                    <th className="py-3 pr-4">Annual CTC</th>
+                    <th className="py-3 pr-4">Tax Regime</th>
+                    <th className="py-3 pr-4">Deductions / Mo</th>
+                    <th className="py-3 pr-4">Net Pay / Mo</th>
+                    <th className="py-3 pr-4">Payout Account</th>
+                    <th className="py-3 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {employees.map((emp) => (
-                    <tr key={emp.id}>
-                      <td className="py-3 pr-4 font-semibold text-slate-900 dark:text-white">
-                        {emp.firstName} {emp.lastName} ({emp.employeeCode})
-                      </td>
-                      <td className="py-3 pr-4 text-slate-600 dark:text-slate-300">
-                        {emp.department}
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
-                        ₹88,000
-                      </td>
-                      <td className="py-3">
-                        <StatusBadge
-                          status={
-                            emp.bankAccountNumber ? "Linked" : "Missing Bank"
-                          }
-                        />
-                      </td>
-                    </tr>
-                  ))}
+                  {employees.map((emp) => {
+                    const p = payrolls.find(
+                      (item) =>
+                        item.employeeEmail ===
+                        (emp.email || "").trim().toLowerCase()
+                    );
+                    const ctc = p?.annualCtc ?? 1056000;
+                    const deductions = p?.totalDeductionsMonthly ?? 6500;
+                    const net = p?.netMonthly ?? 81500;
+                    const regime = p?.taxRegime || "New Regime";
+
+                    return (
+                      <tr key={emp.id}>
+                        <td className="py-3 pr-4">
+                          <p className="font-semibold text-slate-900 dark:text-white">
+                            {emp.firstName} {emp.lastName} ({emp.employeeCode})
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {emp.department}
+                          </p>
+                        </td>
+                        <td className="py-3 pr-4 font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          ₹{ctc.toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-3 pr-4 text-xs text-slate-600 dark:text-slate-300">
+                          {regime}
+                        </td>
+                        <td className="py-3 pr-4 font-mono text-xs text-rose-600 dark:text-rose-400">
+                          ₹{deductions.toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-3 pr-4 font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                          ₹{net.toLocaleString("en-IN")}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <StatusBadge
+                            status={
+                              emp.bankAccountNumber ? "Linked" : "Missing Bank"
+                            }
+                          />
+                        </td>
+                        <td className="py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => openPayrollEditor(emp)}
+                            className="rounded-lg border border-indigo-200 px-2.5 py-1 text-xs font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-900/60 dark:text-indigo-400"
+                          >
+                            Edit Payroll &amp; Tax
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
+
+            {editingPayrollEmp ? (
+              <form
+                onSubmit={handleSavePayroll}
+                className="mt-6 rounded-2xl border border-indigo-200 bg-slate-50 p-5 dark:border-indigo-900/60 dark:bg-slate-950"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Configure Payroll &amp; Tax:{" "}
+                    {editingPayrollEmp.firstName} {editingPayrollEmp.lastName} (
+                    {editingPayrollEmp.employeeCode})
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPayrollEmp(null)}
+                    className="text-xs font-semibold text-slate-500 hover:text-slate-900"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <div className="mt-4 grid gap-3 sm:grid-cols-4">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Annual CTC (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={payrollForm.annualCtc}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          annualCtc: Number(e.target.value),
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Basic (%)
+                    </label>
+                    <input
+                      type="number"
+                      value={payrollForm.basicPercent}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          basicPercent: Number(e.target.value),
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      HRA (%)
+                    </label>
+                    <input
+                      type="number"
+                      value={payrollForm.hraPercent}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          hraPercent: Number(e.target.value),
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Tax Regime
+                    </label>
+                    <select
+                      value={payrollForm.taxRegime}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          taxRegime: e.target.value,
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    >
+                      <option value="New Regime">New Regime</option>
+                      <option value="Old Regime">Old Regime</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      PF / Month (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={payrollForm.pfMonthly}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          pfMonthly: Number(e.target.value),
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      Professional Tax / Month (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={payrollForm.professionalTaxMonthly}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          professionalTaxMonthly: Number(e.target.value),
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                      TDS (Income Tax) / Month (₹)
+                    </label>
+                    <input
+                      type="number"
+                      value={payrollForm.tdsMonthly}
+                      onChange={(e) =>
+                        setPayrollForm((prev) => ({
+                          ...prev,
+                          tdsMonthly: Number(e.target.value),
+                        }))
+                      }
+                      className={INPUT_CLASS}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isSavingPayroll}
+                    className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
+                  >
+                    {isSavingPayroll ? "Saving..." : "Save Payroll & Tax"}
+                  </button>
+                </div>
+              </form>
+            ) : null}
           </section>
         )}
 

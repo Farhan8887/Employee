@@ -1,7 +1,5 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import LoginForm from "@/components/LoginForm";
-import { getSessionUser } from "@/lib/auth";
 
 export const metadata = {
   title: "Login | StaffPortal",
@@ -9,11 +7,6 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  const currentUser = await getSessionUser();
-  if (currentUser) {
-    redirect("/welcome");
-  }
-
   return (
     <div>
       <div className="mx-auto flex max-w-6xl justify-end px-4 pt-5 sm:px-6 lg:px-8">

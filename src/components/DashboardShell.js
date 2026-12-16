@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import CopyJwtButton from "./CopyJwtButton";
+import EmployeeRegistrationForm from "./EmployeeRegistrationForm";
 import {
   AttendanceShiftsModule,
   LeaveWfhModule,
@@ -16,17 +17,17 @@ import {
 import { formatDateToDDMMYYYY } from "@/lib/validation";
 
 const MENU_ITEMS = [
-  { id: "overview", label: "Command Overview" },
-  { id: "employees", label: "Employees & CRUD" },
-  { id: "leave", label: "Leave & WFH" },
-  { id: "attendance", label: "Attendance & Shifts" },
-  { id: "payroll", label: "Payroll & Tax" },
-  { id: "travel", label: "Travel & Expenses" },
-  { id: "performance", label: "Performance & OKRs" },
-  { id: "lms", label: "LMS & Compliance" },
-  { id: "rewards", label: "Rewards & Pulse" },
-  { id: "org", label: "Org Chart" },
-  { id: "desk", label: "HR / IT / Finance Desk" },
+  { id: "overview", label: "Dashboard" },
+  { id: "employees", label: "Complete Your Profile" },
+  { id: "attendance", label: "Attendance" },
+  { id: "leave", label: "Leave" },
+  { id: "payroll", label: "Payroll" },
+  { id: "travel", label: "Expenses & Travel" },
+  { id: "performance", label: "Performance & Goal" },
+  { id: "lms", label: "Learning" },
+  { id: "rewards", label: "Engagement" },
+  { id: "org", label: "Directory / Org" },
+  { id: "desk", label: "Helpdesk" },
 ];
 
 function MenuIcon({ id }) {
@@ -406,130 +407,95 @@ export default function DashboardShell({
               ) : null}
             </section>
 
-            <div className="grid gap-6 lg:grid-cols-2">
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Personal Information
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-200 bg-indigo-50/70 p-5 dark:border-indigo-900/60 dark:bg-indigo-950/30">
+              <div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  {activeEmployee.status === "Form Reopened"
+                    ? "Action Required: Employee Form Reopened"
+                    : activeEmployee.employeeCode &&
+                        activeEmployee.employeeCode !== "PENDING"
+                      ? "Profile Status: Active (Form Locked)"
+                      : "Employee Profile & Onboarding"}
                 </h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <DetailRow label="Full Name" value={fullName} />
-                  <DetailRow
-                    label="Email Address"
-                    value={`${activeEmployee.email}${activeEmployee.emailVerified ? " (Verified)" : ""}`}
-                  />
-                  <DetailRow label="Phone Number" value={activeEmployee.phone} />
-                  <DetailRow label="Gender" value={activeEmployee.gender} />
-                  <DetailRow
-                    label="Age"
-                    value={activeEmployee.age ? `${activeEmployee.age} years` : "—"}
-                  />
-                  <DetailRow
-                    label="Date of Birth"
-                    value={formatDateToDDMMYYYY(activeEmployee.dateOfBirth)}
-                  />
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs dark:border-slate-800 dark:bg-slate-900">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Role &amp; Employment Details
-                </h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <DetailRow
-                    label="Employee Code"
-                    value={activeEmployee.employeeCode}
-                  />
-                  <DetailRow
-                    label="Department"
-                    value={activeEmployee.department}
-                  />
-                  <DetailRow
-                    label="Job Title"
-                    value={activeEmployee.jobTitle}
-                  />
-                  <DetailRow
-                    label="Employment Type"
-                    value={activeEmployee.employmentType}
-                  />
-                  <DetailRow label="Work Mode" value={activeEmployee.workMode} />
-                  <DetailRow
-                    label="Start Date"
-                    value={formatDateToDDMMYYYY(activeEmployee.startDate)}
-                  />
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Address &amp; Emergency Contact
-                </h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <DetailRow
-                    label="Street Address"
-                    value={activeEmployee.address}
-                  />
-                  <DetailRow label="City" value={activeEmployee.city} />
-                  <DetailRow label="Country" value={activeEmployee.country} />
-                  <DetailRow
-                    label="Emergency Contact Name"
-                    value={activeEmployee.emergencyContactName}
-                  />
-                  <DetailRow
-                    label="Emergency Contact Phone"
-                    value={activeEmployee.emergencyContactPhone}
-                  />
-                </div>
-              </section>
-
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs lg:col-span-2 dark:border-slate-800 dark:bg-slate-900">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                  Bank &amp; Dependents
-                </h2>
-                <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                  <DetailRow
-                    label="Bank Name"
-                    value={activeEmployee.bankName}
-                  />
-                  <DetailRow
-                    label="Account Number"
-                    value={activeEmployee.bankAccountNumber}
-                  />
-                  <DetailRow
-                    label="IFSC / Routing Code"
-                    value={activeEmployee.ifscCode}
-                  />
-                  {Array.isArray(activeEmployee.dependents) &&
-                  activeEmployee.dependents.length > 0 ? (
-                    activeEmployee.dependents.map((dep, idx) => (
-                      <DetailRow
-                        key={`${dep.name}-${idx}`}
-                        label={`Dependent #${idx + 1}`}
-                        value={
-                          dep.relation
-                            ? `${dep.name} (${dep.relation})`
-                            : dep.name
-                        }
-                      />
-                    ))
-                  ) : (
-                    <DetailRow
-                      label="Dependents"
-                      value={
-                        activeEmployee.dependentName
-                          ? activeEmployee.dependentRelation
-                            ? `${activeEmployee.dependentName} (${activeEmployee.dependentRelation})`
-                            : activeEmployee.dependentName
-                          : "—"
-                      }
-                    />
-                  )}
-                </div>
-              </section>
+                <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400">
+                  {activeEmployee.status === "Form Reopened"
+                    ? "Admin reopened your Employee Form so you can correct any mistakes and resubmit."
+                    : activeEmployee.employeeCode &&
+                        activeEmployee.employeeCode !== "PENDING"
+                      ? "Your employee registration form is Active and locked. Contact Admin if you need to reopen it for changes."
+                      : "Complete your personal, address, emergency contact, and bank details."}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("employees")}
+                className="rounded-xl bg-gradient-to-r from-indigo-600 to-blue-500 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-95"
+              >
+                {activeEmployee.status === "Form Reopened"
+                  ? "Update & Resubmit Form"
+                  : activeEmployee.employeeCode &&
+                      activeEmployee.employeeCode !== "PENDING"
+                    ? "View Profile Status"
+                    : "Complete Your Profile"}
+              </button>
             </div>
           </>
         )}
 
         {activeTab === "employees" && (
+          <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-6">
+              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">
+                Complete Your Profile
+              </h1>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Fill out your personal, address, emergency contact, and bank
+                details below.
+              </p>
+              {activeEmployee.status === "Form Reopened" ? (
+                <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300">
+                  Your form was reopened by Admin. Please review your details,
+                  fix any mistakes, and submit again.
+                </div>
+              ) : null}
+            </div>
+            {activeEmployee.employeeCode &&
+            activeEmployee.employeeCode !== "PENDING" &&
+            activeEmployee.status !== "Form Reopened" ? (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-6 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <span className="inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300">
+                      Status: Active (Form Locked)
+                    </span>
+                    <h2 className="mt-3 text-lg font-bold text-slate-900 dark:text-white">
+                      Employee Registration Form Submitted
+                    </h2>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                      Your profile ({activeEmployee.employeeCode}) is Active
+                      and locked. If you need to correct any information, ask an
+                      administrator to click <strong>Reopen Form</strong> in the
+                      Admin Panel.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <EmployeeRegistrationForm
+                initialEmail={activeEmployee.email}
+                initialFullName={fullName}
+                existingEmployee={
+                  activeEmployee.employeeCode &&
+                  activeEmployee.employeeCode !== "PENDING"
+                    ? activeEmployee
+                    : null
+                }
+              />
+            )}
+          </section>
+        )}
+
+        {false && (
           <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>

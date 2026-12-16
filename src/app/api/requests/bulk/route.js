@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAdminSession } from "@/lib/auth";
+import { appendLedgerEntry } from "@/lib/leave-management";
 import { createEmployeeNotification } from "@/lib/notifications";
 import { bulkUpdateEmployeeRequests } from "@/lib/requests";
 
@@ -37,8 +38,41 @@ export async function POST(request) {
   }
 
   await Promise.all(
-    result.requests.map((reqItem) =>
-      createEmployeeNotification({
+    result.requests.map(async (reqItem) => {
+      if (
+        reqItem.category === "leave" &&
+        reqItem.metadata?.leaveTypeCode &&
+        reqItem.metadata?.days
+      ) {
+        const days = Number(reqItem.metadata.days);
+        const code = reqItem.metadata.leaveTypeCode;
+        if (reqItem.status === "Approved" || reqItem.status === "Rejected") {
+          await appendLedgerEntry({
+            employeeEmail: reqItem.employeeEmail,
+            leaveTypeCode: code,
+            type: "unlock",
+            amount: days,
+            reason: `Bulk ${reqItem.status} by ${admin.email}`,
+            referenceId: reqItem.id,
+            idempotencyKey: `unlock:${reqItem.id}:${reqItem.status}`,
+            actorEmail: admin.email,
+          });
+        }
+        if (reqItem.status === "Approved") {
+          await appendLedgerEntry({
+            employeeEmail: reqItem.employeeEmail,
+            leaveTypeCode: code,
+            type: "debit",
+            amount: days,
+            reason: `Leave approved (${reqItem.dateRange || reqItem.title})`,
+            referenceId: reqItem.id,
+            idempotencyKey: `debit:${reqItem.id}`,
+            actorEmail: admin.email,
+          });
+        }
+      }
+
+      return createEmployeeNotification({
         employeeEmail: reqItem.employeeEmail,
         requestId: reqItem.id,
         title: `${reqItem.requestType} ${reqItem.status}`,
@@ -46,8 +80,8 @@ export async function POST(request) {
           ? `Admin (${admin.email}) marked your ${reqItem.requestType} as ${reqItem.status}: "${reqItem.adminNote}"`
           : `Admin (${admin.email}) marked your ${reqItem.requestType} as ${reqItem.status}.`,
         status: reqItem.status,
-      })
-    )
+      });
+    })
   );
 
   return NextResponse.json({

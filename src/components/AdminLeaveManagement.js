@@ -39,7 +39,10 @@ export default function AdminLeaveManagement({ employees = [] }) {
     effectiveFrom: new Date().toISOString().slice(0, 10),
   });
 
-  // Holiday form
+  // Holiday form & selected location calendar
+  const [selectedCalendarId, setSelectedCalendarId] = useState("");
+  const [newCalLocation, setNewCalLocation] = useState("");
+  const [newCalYear, setNewCalYear] = useState(new Date().getFullYear());
   const [holidayForm, setHolidayForm] = useState({
     name: "",
     date: "",
@@ -150,7 +153,9 @@ export default function AdminLeaveManagement({ employees = [] }) {
 
   async function handleAddHoliday(e) {
     e.preventDefault();
-    const cal = config.calendars[0];
+    const cal =
+      config.calendars.find((c) => c.id === selectedCalendarId) ||
+      config.calendars[0];
     if (!cal || !holidayForm.name.trim() || !holidayForm.date) return;
     const updatedHolidays = [
       ...(cal.holidays || []),
@@ -163,8 +168,34 @@ export default function AdminLeaveManagement({ employees = [] }) {
       payload: { ...cal, holidays: updatedHolidays },
     });
     if (res) {
-      showToast({ type: "success", message: "Holiday added to calendar." });
+      showToast({
+        type: "success",
+        message: `Holiday added to ${cal.location || "calendar"}.`,
+      });
       setHolidayForm({ name: "", date: "", type: "mandatory", recurring: false });
+    }
+  }
+
+  async function handleCreateLocationCalendar(e) {
+    e.preventDefault();
+    if (!newCalLocation.trim()) return;
+    const res = await postAction("save_calendar", {
+      payload: {
+        year: Number(newCalYear) || new Date().getFullYear(),
+        location: newCalLocation.trim(),
+        name: `${newCalYear} ${newCalLocation.trim()} Holiday Calendar`,
+        weeklyOffs: [0, 6],
+        optionalQuota: 2,
+        holidays: [],
+      },
+    });
+    if (res?.calendar?.id) {
+      setSelectedCalendarId(res.calendar.id);
+      setNewCalLocation("");
+      showToast({
+        type: "success",
+        message: `Created ${res.calendar.location} holiday calendar.`,
+      });
     }
   }
 
@@ -176,7 +207,9 @@ export default function AdminLeaveManagement({ employees = [] }) {
     );
   }
 
-  const activeCalendar = config.calendars[0];
+  const activeCalendar =
+    config.calendars.find((c) => c.id === selectedCalendarId) ||
+    config.calendars[0];
 
   return (
     <div className="space-y-5">
@@ -490,6 +523,50 @@ export default function AdminLeaveManagement({ employees = [] }) {
 
       {subTab === "calendars" && activeCalendar && (
         <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                Select Location Calendar:
+              </span>
+              <select
+                value={activeCalendar.id}
+                onChange={(e) => setSelectedCalendarId(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
+              >
+                {config.calendars.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.location} ({c.year})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <form
+              onSubmit={handleCreateLocationCalendar}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                placeholder="New Location (e.g. Mumbai)"
+                value={newCalLocation}
+                onChange={(e) => setNewCalLocation(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+              />
+              <input
+                type="number"
+                value={newCalYear}
+                onChange={(e) => setNewCalYear(Number(e.target.value))}
+                className="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+              />
+              <button
+                type="submit"
+                className="rounded-xl bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                + Add Location
+              </button>
+            </form>
+          </div>
+
           <form
             onSubmit={handleAddHoliday}
             className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-950"

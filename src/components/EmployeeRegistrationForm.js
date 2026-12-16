@@ -83,6 +83,7 @@ export default function EmployeeRegistrationForm({
   defaultStartDate,
   initialEmail = "",
   initialFullName = "",
+  existingEmployee = null,
 }) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -103,10 +104,42 @@ export default function EmployeeRegistrationForm({
 
   const [formValues, setFormValues] = useState(() => ({
     ...INITIAL_EMPLOYEE_FORM,
-    firstName: defaultFirstName,
-    lastName: defaultLastName,
-    email: initialEmail,
-    startDate: defaultStartDate || "",
+    ...(existingEmployee
+      ? {
+          firstName: existingEmployee.firstName || defaultFirstName,
+          lastName: existingEmployee.lastName || defaultLastName,
+          email: existingEmployee.email || initialEmail,
+          phone:
+            existingEmployee.phone && existingEmployee.phone !== "—"
+              ? existingEmployee.phone
+              : "",
+          gender:
+            existingEmployee.gender && existingEmployee.gender !== "—"
+              ? existingEmployee.gender
+              : "",
+          age: existingEmployee.age ? String(existingEmployee.age) : "",
+          dateOfBirth:
+            formatDateToDDMMYYYY(existingEmployee.dateOfBirth) || "",
+          address: existingEmployee.address || "",
+          city: existingEmployee.city || "",
+          country: existingEmployee.country || "",
+          emergencyContactName: existingEmployee.emergencyContactName || "",
+          emergencyContactPhone: existingEmployee.emergencyContactPhone || "",
+          bankName: existingEmployee.bankName || "",
+          bankAccountNumber: existingEmployee.bankAccountNumber || "",
+          ifscCode: existingEmployee.ifscCode || "",
+          dependents:
+            Array.isArray(existingEmployee.dependents) &&
+            existingEmployee.dependents.length > 0
+              ? existingEmployee.dependents
+              : INITIAL_EMPLOYEE_FORM.dependents,
+        }
+      : {
+          firstName: defaultFirstName,
+          lastName: defaultLastName,
+          email: initialEmail,
+        }),
+    startDate: defaultStartDate || existingEmployee?.startDate || "",
   }));
   const [fieldErrors, setFieldErrors] = useState({});
   const [serverError, setServerError] = useState("");
@@ -253,11 +286,17 @@ export default function EmployeeRegistrationForm({
         startDate:
           formatDateToIso(formValues.startDate) || formValues.startDate,
       };
-      const response = await fetch("/api/employees", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      const isUpdate = Boolean(existingEmployee?.id);
+      const response = await fetch(
+        isUpdate
+          ? `/api/employees/${encodeURIComponent(existingEmployee.id)}`
+          : "/api/employees",
+        {
+          method: isUpdate ? "PUT" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        }
+      );
 
       const result = await response.json();
 
@@ -296,9 +335,8 @@ export default function EmployeeRegistrationForm({
         clearTimeout(redirectTimerRef.current);
       }
       redirectTimerRef.current = setTimeout(() => {
-        router.push("/dashboard");
-        router.refresh();
-      }, 1500);
+        window.location.assign("/dashboard");
+      }, 800);
     } catch {
       setCreatedEmployee(null);
       const netMsg =

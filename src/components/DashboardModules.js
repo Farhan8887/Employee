@@ -79,6 +79,8 @@ export function LeaveWfhModule({ employee }) {
   const [portalLedger, setPortalLedger] = useState([]);
   const [portalPolicyName, setPortalPolicyName] = useState("");
   const [portalCalendar, setPortalCalendar] = useState(null);
+  const [portalCalendars, setPortalCalendars] = useState([]);
+  const [selectedCalendarId, setSelectedCalendarId] = useState("");
   const [showHolidayCalendar, setShowHolidayCalendar] = useState(false);
   const [previewInfo, setPreviewInfo] = useState(null);
   const [requests, setRequests] = useState([
@@ -100,7 +102,13 @@ export function LeaveWfhModule({ employee }) {
         if (Array.isArray(data.balances)) setPortalBalances(data.balances);
         if (Array.isArray(data.ledger)) setPortalLedger(data.ledger);
         if (data.policy?.name) setPortalPolicyName(data.policy.name);
-        if (data.calendar) setPortalCalendar(data.calendar);
+        if (Array.isArray(data.calendars)) {
+          setPortalCalendars(data.calendars);
+        }
+        if (data.calendar) {
+          setPortalCalendar(data.calendar);
+          setSelectedCalendarId(data.calendar.id || "");
+        }
       })
       .catch(() => {});
     fetchSavedRequests("leave").then((saved) => {
@@ -318,8 +326,31 @@ export function LeaveWfhModule({ employee }) {
         ) : null}
 
         {portalCalendar && showHolidayCalendar ? (
-          <div className="mt-6">
-            <MonthWiseHolidayCalendar calendar={portalCalendar} />
+          <div className="mt-6 space-y-3">
+            {portalCalendars.length > 1 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  Location:
+                </span>
+                <select
+                  value={selectedCalendarId || portalCalendar.id}
+                  onChange={(e) => setSelectedCalendarId(e.target.value)}
+                  className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {portalCalendars.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.location} ({c.year})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+            <MonthWiseHolidayCalendar
+              calendar={
+                portalCalendars.find((c) => c.id === selectedCalendarId) ||
+                portalCalendar
+              }
+            />
           </div>
         ) : null}
 
@@ -1166,6 +1197,32 @@ export function AttendanceShiftsModule({ employee }) {
 
 export function PayrollTaxModule({ employee }) {
   const { showToast } = useToast();
+  const [payroll, setPayroll] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/payroll", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && Array.isArray(data?.payrolls) && data.payrolls[0]) {
+          setPayroll(data.payrolls[0]);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [employee?.email]);
+
+  const annualCtc = payroll?.annualCtc ?? 1056000;
+  const taxRegime = payroll?.taxRegime || "New Regime";
+  const basicMonthly = payroll?.basicMonthly ?? 35200;
+  const hraMonthly = payroll?.hraMonthly ?? 17600;
+  const specialMonthly = payroll?.specialAllowanceMonthly ?? 35200;
+  const pfMonthly = payroll?.pfMonthly ?? 1800;
+  const ptMonthly = payroll?.professionalTaxMonthly ?? 200;
+  const tdsMonthly = payroll?.tdsMonthly ?? 4500;
+  const netMonthly = payroll?.netMonthly ?? 81500;
 
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8 dark:border-slate-800 dark:bg-slate-900">
@@ -1185,7 +1242,7 @@ export function PayrollTaxModule({ employee }) {
             showToast({
               type: "success",
               title: "Payslip Ready",
-              message: `Downloaded payslip summary for ${employee.employeeCode}.`,
+              message: `Payslip summary for ${employee.employeeCode}: Net Monthly ₹${netMonthly.toLocaleString("en-IN")}.`,
             })
           }
           className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700"
@@ -1195,12 +1252,19 @@ export function PayrollTaxModule({ employee }) {
       </div>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard label="Employment Type" value={employee.employmentType} />
-        <StatCard label="Tax Regime" value="New Tax Regime" />
-        <StatCard label="Pay Cycle" value="Monthly (Last Working Day)" />
+        <StatCard
+          label="Annual CTC"
+          value={`₹${annualCtc.toLocaleString("en-IN")}`}
+        />
+        <StatCard label="Tax Regime" value={taxRegime} />
+        <StatCard
+          label="Net Monthly Pay"
+          value={`₹${netMonthly.toLocaleString("en-IN")}`}
+          accent="text-emerald-600 dark:text-emerald-400"
+        />
         <StatCard
           label="Payroll Status"
-          value="Verified & Active"
+          value={payroll ? "Admin Configured" : "Standard Default"}
           accent="text-emerald-600 dark:text-emerald-400"
         />
       </div>
@@ -1208,39 +1272,51 @@ export function PayrollTaxModule({ employee }) {
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Earnings Components
+            Monthly Earnings Components
           </h2>
           <ul className="mt-3 space-y-2 text-xs text-slate-600 dark:text-slate-300">
             <li className="flex justify-between">
-              <span>Basic Salary</span>
-              <span className="font-semibold">50% of CTC</span>
+              <span>Basic Salary ({payroll?.basicPercent ?? 40}%)</span>
+              <span className="font-semibold">
+                ₹{basicMonthly.toLocaleString("en-IN")}
+              </span>
             </li>
             <li className="flex justify-between">
-              <span>House Rent Allowance (HRA)</span>
-              <span className="font-semibold">20% of CTC</span>
+              <span>House Rent Allowance ({payroll?.hraPercent ?? 20}%)</span>
+              <span className="font-semibold">
+                ₹{hraMonthly.toLocaleString("en-IN")}
+              </span>
             </li>
             <li className="flex justify-between">
               <span>Special &amp; Conveyance Allowance</span>
-              <span className="font-semibold">30% of CTC</span>
+              <span className="font-semibold">
+                ₹{specialMonthly.toLocaleString("en-IN")}
+              </span>
             </li>
           </ul>
         </div>
         <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Statutory &amp; Tax Deductions
+            Statutory &amp; Tax Deductions (Monthly)
           </h2>
           <ul className="mt-3 space-y-2 text-xs text-slate-600 dark:text-slate-300">
             <li className="flex justify-between">
               <span>Provident Fund (EPF)</span>
-              <span className="font-semibold">12% of Basic</span>
+              <span className="font-semibold">
+                ₹{pfMonthly.toLocaleString("en-IN")}
+              </span>
             </li>
             <li className="flex justify-between">
               <span>Professional Tax</span>
-              <span className="font-semibold">As per state slab</span>
+              <span className="font-semibold">
+                ₹{ptMonthly.toLocaleString("en-IN")}
+              </span>
             </li>
             <li className="flex justify-between">
               <span>TDS / Income Tax</span>
-              <span className="font-semibold">Auto-computed monthly</span>
+              <span className="font-semibold">
+                ₹{tdsMonthly.toLocaleString("en-IN")}
+              </span>
             </li>
           </ul>
         </div>

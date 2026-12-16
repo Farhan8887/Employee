@@ -745,7 +745,20 @@ export async function getEmployeeLeavePortalData(employee) {
   const plainTypes = types.map(toPlain);
   const plainPolicies = policies.map(toPlain);
   const plainAssign = assignments.map(toPlain);
-  const plainCalendar = calendars[0] ? toPlain(calendars[0]) : null;
+  const plainCalendars = calendars.map(toPlain);
+  const empLocation = `${employee?.city || ""} ${employee?.country || ""}`
+    .trim()
+    .toLowerCase();
+  const plainCalendar =
+    plainCalendars.find(
+      (c) =>
+        empLocation &&
+        c.location &&
+        c.location.toLowerCase() !== "all locations" &&
+        empLocation.includes(c.location.toLowerCase())
+    ) ||
+    plainCalendars[0] ||
+    null;
   const plainLedger = ledger.map(toPlain);
 
   // Match policy assignment: employee > department > all
@@ -816,6 +829,7 @@ export async function getEmployeeLeavePortalData(employee) {
     leaveTypes: plainTypes,
     policy: activePolicy,
     calendar: plainCalendar,
+    calendars: plainCalendars,
     balances,
     ledger: plainLedger,
     requests: requests.map((r) => ({
