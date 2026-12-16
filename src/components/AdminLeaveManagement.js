@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import MonthWiseHolidayCalendar from "./MonthWiseHolidayCalendar";
 import { useToast } from "./ToastProvider";
 
 const INPUT_CLASS =
@@ -46,9 +47,12 @@ export default function AdminLeaveManagement({ employees = [] }) {
     recurring: false,
   });
 
-  // Accrual period
+  // Accrual period & Year-End Carry-Forward
   const [accrualPeriod, setAccrualPeriod] = useState(
     new Date().toISOString().slice(0, 7)
+  );
+  const [carryForwardYear, setCarryForwardYear] = useState(
+    new Date().getFullYear()
   );
 
   useEffect(() => {
@@ -128,6 +132,18 @@ export default function AdminLeaveManagement({ employees = [] }) {
       showToast({
         type: "success",
         message: `Accrual (${res.periodKey}): ${res.credited} credit(s) posted.`,
+      });
+    }
+  }
+
+  async function handleRunYearEnd() {
+    const res = await postAction("run_year_end", {
+      fromYear: carryForwardYear,
+    });
+    if (res) {
+      showToast({
+        type: "success",
+        message: `Carry-Forward (${res.fromYear}): ${res.carried} carried forward, ${res.lapsed} lapsed.`,
       });
     }
   }
@@ -359,6 +375,33 @@ export default function AdminLeaveManagement({ employees = [] }) {
             </div>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-950">
+            <div>
+              <p className="text-xs font-bold text-slate-900 dark:text-white">
+                Year-End Carry-Forward &amp; Lapse
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Carry forward unused leave up to policy limits for{" "}
+                {carryForwardYear} (idempotent).
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                value={carryForwardYear}
+                onChange={(e) => setCarryForwardYear(Number(e.target.value))}
+                className="w-24 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900"
+              />
+              <button
+                type="button"
+                onClick={handleRunYearEnd}
+                className="rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                Run Carry-Forward
+              </button>
+            </div>
+          </div>
+
           <form
             onSubmit={handleAssignPolicy}
             className="grid gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-950"
@@ -486,25 +529,7 @@ export default function AdminLeaveManagement({ employees = [] }) {
             </button>
           </form>
 
-          <div className="rounded-2xl border border-slate-200 p-4 text-xs dark:border-slate-800">
-            <p className="font-bold text-slate-900 dark:text-white">
-              {activeCalendar.name} &middot; Optional Quota:{" "}
-              {activeCalendar.optionalQuota} &middot; Weekly Offs: Sun, Sat
-            </p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {(activeCalendar.holidays || []).map((h) => (
-                <div
-                  key={h.id}
-                  className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 dark:border-slate-800 dark:bg-slate-950"
-                >
-                  <span className="font-semibold">{h.name}</span>
-                  <span className="font-mono text-slate-500">
-                    {h.date} ({h.type})
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
+          <MonthWiseHolidayCalendar calendar={activeCalendar} />
         </div>
       )}
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import DateOfBirthInput from "./DateOfBirthInput";
+import MonthWiseHolidayCalendar from "./MonthWiseHolidayCalendar";
 import { useToast } from "./ToastProvider";
 import { formatDateToDDMMYYYY } from "@/lib/validation";
 
@@ -77,6 +78,8 @@ export function LeaveWfhModule({ employee }) {
   const [portalBalances, setPortalBalances] = useState([]);
   const [portalLedger, setPortalLedger] = useState([]);
   const [portalPolicyName, setPortalPolicyName] = useState("");
+  const [portalCalendar, setPortalCalendar] = useState(null);
+  const [showHolidayCalendar, setShowHolidayCalendar] = useState(false);
   const [previewInfo, setPreviewInfo] = useState(null);
   const [requests, setRequests] = useState([
     {
@@ -97,6 +100,7 @@ export function LeaveWfhModule({ employee }) {
         if (Array.isArray(data.balances)) setPortalBalances(data.balances);
         if (Array.isArray(data.ledger)) setPortalLedger(data.ledger);
         if (data.policy?.name) setPortalPolicyName(data.policy.name);
+        if (data.calendar) setPortalCalendar(data.calendar);
       })
       .catch(() => {});
     fetchSavedRequests("leave").then((saved) => {
@@ -228,7 +232,17 @@ export function LeaveWfhModule({ employee }) {
                 : "Manage leave balances, work-from-home requests, and approvals."}
             </p>
           </div>
-          {fromDate ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {portalCalendar ? (
+              <button
+                type="button"
+                onClick={() => setShowHolidayCalendar((v) => !v)}
+                className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300"
+              >
+                {showHolidayCalendar ? "Hide Holiday Calendar" : "Holiday Calendar"}
+              </button>
+            ) : null}
+            {fromDate ? (
             <button
               type="button"
               onClick={async () => {
@@ -257,6 +271,7 @@ export function LeaveWfhModule({ employee }) {
               Preview Working Days
             </button>
           ) : null}
+          </div>
         </div>
 
         {previewInfo ? (
@@ -299,6 +314,12 @@ export function LeaveWfhModule({ employee }) {
                 </p>
               </div>
             ))}
+          </div>
+        ) : null}
+
+        {portalCalendar && showHolidayCalendar ? (
+          <div className="mt-6">
+            <MonthWiseHolidayCalendar calendar={portalCalendar} />
           </div>
         ) : null}
 

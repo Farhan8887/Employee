@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import PasswordInput from "./PasswordInput";
 import AdminLeaveManagement from "./AdminLeaveManagement";
 import { useToast } from "./ToastProvider";
@@ -166,6 +166,7 @@ export default function AdminPortalView({
   const [error, setError] = useState("");
 
   const [activeTab, setActiveTab] = useState("overview");
+  const sliderRef = useRef(null);
   const [employeeSubTab, setEmployeeSubTab] = useState("forms"); // "forms" | "registered"
   const [leaveFilter, setLeaveFilter] = useState("All");
   const [leaveSubTab, setLeaveSubTab] = useState("requests"); // requests | config
@@ -729,79 +730,112 @@ export default function AdminPortalView({
     );
   }
 
+  function slideTabs(direction) {
+    if (!sliderRef.current) return;
+    sliderRef.current.scrollBy({
+      left: direction * 260,
+      behavior: "smooth",
+    });
+  }
+
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-start lg:px-8">
-      {/* Left Admin Console Sidebar */}
-      <aside className="w-full shrink-0 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm lg:sticky lg:top-20 lg:w-64 dark:border-slate-800 dark:bg-slate-900">
-        <div className="border-b border-slate-100 pb-4 dark:border-slate-800">
-          <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
-            ADMIN CONSOLE
-          </span>
-          <p className="mt-1.5 truncate text-sm font-bold text-slate-900 dark:text-white">
-            {admin.email}
-          </p>
+    <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:px-8">
+      {/* Top Admin Console Sliding Menu */}
+      <header className="w-full rounded-3xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center rounded-md bg-emerald-50 px-2.5 py-1 text-[10px] font-bold tracking-wider text-emerald-700 uppercase dark:bg-emerald-950/60 dark:text-emerald-300">
+              ADMIN CONSOLE
+            </span>
+            <p className="truncate text-sm font-bold text-slate-900 dark:text-white">
+              {admin.email}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/"
+              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              &larr; Back to Employee View
+            </Link>
+            <button
+              type="button"
+              onClick={handleAdminLogout}
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
+            >
+              Admin Logout
+            </button>
+          </div>
         </div>
 
-        <nav aria-label="Admin Console" className="mt-4 space-y-1">
-          {ADMIN_TABS.map((tab) => {
-            const active = activeTab === tab.id;
-            const badgeCount =
-              tab.id === "all_requests"
-                ? totalPendingRequestsCount
-                : tab.id === "leaves"
-                  ? pendingLeavesCount
-                  : tab.id === "attendance"
-                    ? pendingRegCount
-                    : tab.id === "expenses"
-                      ? pendingExpenseCount
-                      : tab.id === "helpdesk"
-                        ? openTicketsCount
-                        : 0;
-
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex w-full items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition sm:text-sm ${
-                  active
-                    ? "bg-gradient-to-r from-indigo-600 to-blue-500 text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                }`}
-              >
-                <span className="truncate">{tab.label}</span>
-                {badgeCount > 0 ? (
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      active
-                        ? "bg-white/20 text-white"
-                        : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300"
-                    }`}
-                  >
-                    {badgeCount}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="mt-6 space-y-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+        <div className="mt-3 flex items-center gap-2">
           <button
             type="button"
-            onClick={handleAdminLogout}
-            className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 dark:hover:bg-rose-900/50"
+            onClick={() => slideTabs(-1)}
+            aria-label="Slide menu left"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
           >
-            Admin Logout
+            &lsaquo;
           </button>
-          <Link
-            href="/"
-            className="flex w-full items-center justify-center rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"
+
+          <nav
+            ref={sliderRef}
+            aria-label="Admin Console"
+            className="flex flex-1 items-center gap-1.5 overflow-x-auto scroll-smooth py-1"
           >
-            &larr; Back to Employee View
-          </Link>
+            {ADMIN_TABS.map((tab) => {
+              const active = activeTab === tab.id;
+              const badgeCount =
+                tab.id === "all_requests"
+                  ? totalPendingRequestsCount
+                  : tab.id === "leaves"
+                    ? pendingLeavesCount
+                    : tab.id === "attendance"
+                      ? pendingRegCount
+                      : tab.id === "expenses"
+                        ? pendingExpenseCount
+                        : tab.id === "helpdesk"
+                          ? openTicketsCount
+                          : 0;
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition sm:text-sm ${
+                    active
+                      ? "bg-gradient-to-r from-indigo-600 to-blue-500 text-white shadow-sm"
+                      : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  {badgeCount > 0 ? (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        active
+                          ? "bg-white/20 text-white"
+                          : "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300"
+                      }`}
+                    >
+                      {badgeCount}
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </nav>
+
+          <button
+            type="button"
+            onClick={() => slideTabs(1)}
+            aria-label="Slide menu right"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-300"
+          >
+            &rsaquo;
+          </button>
         </div>
-      </aside>
+      </header>
 
       {/* Right Main Admin Content */}
       <div className="min-w-0 flex-1 space-y-6">

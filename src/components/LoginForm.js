@@ -239,11 +239,11 @@ export default function LoginForm({ initialView = "login" }) {
 
       if (data.needsRegistration) {
         showToast({
-          type: "info",
-          title: "Complete Registration",
-          message: "Please fill out the Employee Registration form to continue.",
+          type: "success",
+          title: "Signed In",
+          message: "Opening your Registered Employee Dashboard...",
         });
-        router.push("/register");
+        router.push("/dashboard");
         router.refresh();
         return;
       }
@@ -328,13 +328,13 @@ export default function LoginForm({ initialView = "login" }) {
 
       const okMsg =
         data.message ||
-        "Account created! Opening Employee Registration form...";
+        "Account created! Opening your Registered Employee Dashboard...";
       showToast({
         type: "success",
         title: "Account Created",
         message: okMsg,
       });
-      router.push("/register");
+      router.push("/dashboard");
       router.refresh();
     } catch {
       const netMsg = "Network error while creating account. Please try again.";

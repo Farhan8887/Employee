@@ -19,14 +19,31 @@ export default async function DashboardPage() {
   }
 
   const employee = await getEmployeeProfileByEmail(sessionUser.email);
-  if (!employee) {
-    redirect("/welcome");
-  }
+  const nameParts = (sessionUser.name || "Employee").trim().split(/\s+/);
+  const activeEmployee = employee || {
+    id: sessionUser.id,
+    employeeCode: sessionUser.employeeCode || "PENDING",
+    firstName: nameParts[0] || "Employee",
+    lastName: nameParts.slice(1).join(" "),
+    email: sessionUser.email,
+    emailVerified: true,
+    phone: "—",
+    gender: "—",
+    age: 0,
+    dateOfBirth: "",
+    department: sessionUser.department || "Pending Assignment",
+    jobTitle: "Registered Employee",
+    employmentType: "Full-time",
+    workMode: "Onsite",
+    status: sessionUser.status || "Registered",
+    startDate: "",
+    dependents: [],
+  };
 
   return (
     <DashboardShell
-      employee={employee}
-      allEmployees={[employee]}
+      employee={activeEmployee}
+      allEmployees={[activeEmployee]}
       jwtToken={jwtToken || ""}
     />
   );

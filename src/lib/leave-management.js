@@ -626,6 +626,87 @@ export async function runIdempotentAccrual(periodKey, actorEmail) {
   return { ok: true, credited, periodKey };
 }
 
+export async function runYearEndCarryForwardJob(fromYear, actorEmail) {
+  await ensureLeaveSeedData();
+  const db = await getDb();
+  const employees = await db.collection("employees").find({}).toArray();
+  const policies = await db
+    .collection("leave_policies")
+    .find({ status: "active" })
+    .toArray();
+  const defaultPolicy = policies[0];
+  if (!defaultPolicy) return { ok: true, carried: 0, lapsed: 0 };
+
+  let carried = 0;
+  let lapsed = 0;
+
+  for (const emp of employees) {
+    const email = (emp.email || "").trim().toLowerCase();
+    if (!email) continue;
+    const ledger = await db
+      .collection("leave_ledger")
+      .find({ employeeEmail: email })
+      .toArray();
+
+    for (const rule of defaultPolicy.rules || []) {
+      const entries = ledger.filter(
+        (l) => l.leaveTypeCode === rule.leaveTypeCode
+      );
+      const accrued = entries
+        .filter((e) => e.type === "credit")
+        .reduce((s, e) => s + Number(e.amount || 0), 0);
+      const cf = entries
+        .filter((e) => e.type === "carry_forward")
+        .reduce((s, e) => s + Number(e.amount || 0), 0);
+      const used = entries
+        .filter((e) => e.type === "debit")
+        .reduce((s, e) => s + Number(e.amount || 0), 0);
+
+      const baseTotal =
+        rule.accrualMethod === "earned" || rule.accrualMethod === "none"
+          ? accrued + cf
+          : Math.max(Number(rule.annualEntitlement || 0), accrued) + cf;
+      const remaining = Math.max(0, baseTotal - used);
+
+      const cfLimit = Number(rule.carryForwardLimit || 0);
+      const toCarry = Math.min(remaining, cfLimit);
+      const toLapse = rule.lapseOnYearEnd
+        ? Math.max(0, remaining - toCarry)
+        : 0;
+
+      if (toCarry > 0) {
+        const res = await appendLedgerEntry({
+          employeeEmail: email,
+          leaveTypeCode: rule.leaveTypeCode,
+          policyId: String(defaultPolicy._id),
+          type: "carry_forward",
+          amount: toCarry,
+          reason: `Year-end carry-forward from ${fromYear}`,
+          idempotencyKey: `carry_forward:${email}:${rule.leaveTypeCode}:${fromYear}`,
+          actorEmail,
+        });
+        if (!res.deduplicated) carried++;
+      }
+
+      if (toLapse > 0) {
+        const res = await appendLedgerEntry({
+          employeeEmail: email,
+          leaveTypeCode: rule.leaveTypeCode,
+          policyId: String(defaultPolicy._id),
+          type: "lapse",
+          amount: toLapse,
+          reason: `Year-end lapse from ${fromYear}`,
+          idempotencyKey: `lapse:${email}:${rule.leaveTypeCode}:${fromYear}`,
+          actorEmail,
+        });
+        if (!res.deduplicated) lapsed++;
+      }
+    }
+  }
+
+  return { ok: true, carried, lapsed, fromYear };
+}
+
 export async function getEmployeeLeavePortalData(employee) {
   await ensureLeaveSeedData();
   const db = await getDb();

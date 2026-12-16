@@ -7,6 +7,7 @@ import {
   createOrUpdateLeaveType,
   getAdminLeaveConfig,
   runIdempotentAccrual,
+  runYearEndCarryForwardJob,
   saveHolidayCalendar,
   saveLeaveWorkflow,
   updateLeaveTypeStatus,
@@ -71,6 +72,12 @@ export async function POST(request) {
     case "run_accrual":
       res = await runIdempotentAccrual(
         body.periodKey || new Date().toISOString().slice(0, 7),
+        admin.email
+      );
+      break;
+    case "run_year_end":
+      res = await runYearEndCarryForwardJob(
+        Number(body.fromYear || new Date().getFullYear()),
         admin.email
       );
       break;
